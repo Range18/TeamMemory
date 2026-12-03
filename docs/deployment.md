@@ -110,6 +110,11 @@ dc run --rm --no-deps ingestion --register-telegram-webhook
 секрета webhook. Не включайте Development в production. Автоматическая
 регистрация и ngrok остаются инструментами локальной разработки.
 
+> В демо-окружении Yandex Cloud команда выше не работает: с VM недоступен
+> `api.telegram.org`, а Telegram не может открыть входящее соединение к VM.
+> Там webhook доставляется через Cloudflare Worker, и порядок действий другой —
+> см. [yandex-cloud-demo.md](yandex-cloud-demo.md).
+
 ## Проверка сценария и диагностика
 
 Добавьте бота в тестовую Telegram-группу; настройте privacy mode через BotFather
@@ -166,6 +171,57 @@ MassTransit повторно подключается к RabbitMQ; consumers у�
 его повторно. Healthcheck сам по себе контейнер не перезапускает. Настройте
 внешний мониторинг рестартов, очередей, ошибок и возраста неопубликованного outbox.
 Допустимы повторные доставки; абсолютная гарантия отсутствия потерь не заявляется.
+
+## CI/CD: GitHub Actions
+
+В репозитории два workflow:
+
+- `.github/workflows/ci.yml` — на каждый pull request и push в `main`: сборка solution,
+  `--analysis-only` проверки, интеграционные проверки с PostgreSQL, сборка frontend и
+  проверочная сборка четырёх Docker-образов без публикации. Агрегирующая job `ci-ok`
+  используется как обязательная проверка в branch protection.
+- `.github/workflows/release.yml` — на публикацию GitHub Release и вручную через
+  `workflow_dispatch`: собирает четыре образа, публикует их в GHCR с тегом релиза,
+  затем по SSH обновляет VM и проверяет `/health`.
+
+Релизный деплой использует `docker-compose.release.yml` — override, который подменяет
+`image:` на `ghcr.io/range18/teammemory-<service>:<tag>`. Основной
+`docker-compose.production.yml` и `.env.production` не меняются: секреты и база
+остаются на VM.
+
+Секреты репозитория:
+
+- `VM_HOST`, `VM_USER`, `VM_SSH_KEY` — обязательные;
+- `VM_KNOWN_HOSTS` — опционально, для строгой проверки host key.
+
+Первый релиз:
+
+1. Смержить изменения в `main` (или `demo`) и дождаться зелёного `ci-ok`.
+2. Создать GitHub Release с тегом вида `v1.0.0`.
+3. Дождаться job `deploy`: workflow сделает на VM `git checkout` тега,
+   `docker compose pull`, `up -d --no-build` и health-check.
+
+Пакеты, опубликованные через `GITHUB_TOKEN` из публичного репозитория, наследуют
+его видимость: образы доступны для анонимного `docker pull` без логина на VM.
+Проверить можно на VM:
+
+```bash
+sudo docker manifest inspect ghcr.io/range18/teammemory-analytics:v1.0.0 >/dev/null && echo ok
+```
+
+Если пакет всё же приватный, откройте его → Settings → Change visibility → Public
+или добавьте секрет `GHCR_TOKEN` с правом `read:packages` и выполните
+`docker login ghcr.io` на VM.
+
+В branch protection требуется проверка `ci-ok`. Настроить её может только
+администратор репозитория: Settings → Branches → Add branch protection rule →
+Require status checks to pass → `ci-ok`.
+
+Откат: запустить `Release` через `workflow_dispatch` с предыдущим тегом. Образы
+старых релизов остаются в GHCR, поэтому пересборка не нужна.
+
+Ограничения: VM должна быть запущена; `ghcr.io` должен быть доступен с VM;
+тег обязан соответствовать `vX.Y.Z`.
 
 ## Схема БД и обновление
 

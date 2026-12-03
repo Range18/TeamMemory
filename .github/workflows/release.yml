@@ -1,0 +1,142 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (for example v1.0.0)
+        required: true
+        type: string
+
+concurrency:
+  group: release-deploy
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  IMAGE_NAMESPACE: ghcr.io/range18/teammemory
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: analytics
+            context: .
+            file: src/AnalyticsService/Dockerfile
+          - name: dashboard
+            context: .
+            file: src/DashboardService/Dockerfile
+          - name: ingestion
+            context: .
+            file: src/IngestionService/Dockerfile
+          - name: frontend
+            context: ./frontend
+            file: frontend/Dockerfile
+    steps:
+      - name: Validate release tag
+        run: |
+          if ! [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag: $RELEASE_TAG"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: true
+          tags: ${{ env.IMAGE_NAMESPACE }}-${{ matrix.name }}:${{ env.RELEASE_TAG }}
+          cache-from: type=gha,scope=release-${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=release-${{ matrix.name }}
+
+  deploy:
+    name: deploy
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Check required secrets
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+        run: |
+          test -n "$VM_HOST" || { echo "Missing secret VM_HOST"; exit 1; }
+          test -n "$VM_USER" || { echo "Missing secret VM_USER"; exit 1; }
+          test -n "$VM_SSH_KEY" || { echo "Missing secret VM_SSH_KEY"; exit 1; }
+
+      - name: Deploy over SSH
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$VM_SSH_KEY" > "$HOME/.ssh/id_ed25519"
+          chmod 600 "$HOME/.ssh/id_ed25519"
+          if [ -n "${VM_KNOWN_HOSTS:-}" ]; then
+            printf '%s\n' "$VM_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          else
+            ssh-keyscan -H "$VM_HOST" >> "$HOME/.ssh/known_hosts"
+          fi
+          ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=20 "$VM_USER@$VM_HOST" \
+            "RELEASE_TAG='$RELEASE_TAG' bash -s" <<'EOF'
+          set -euo pipefail
+          cd ~/TeamMemory
+          if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+            echo "VM working tree has local changes; refusing to deploy"
+            git status --short
+            exit 1
+          fi
+          git fetch --tags --force
+          git checkout --detach "$RELEASE_TAG"
+          sudo env APP_IMAGE_TAG="$RELEASE_TAG" docker compose \
+            --env-file .env.production \
+            -f docker-compose.production.yml \
+            -f docker-compose.release.yml pull
+          sudo env APP_IMAGE_TAG="$RELEASE_TAG" docker compose \
+            --env-file .env.production \
+            -f docker-compose.production.yml \
+            -f docker-compose.release.yml up -d --no-build
+          sudo docker compose --env-file .env.production \
+            -f docker-compose.production.yml ps
+          EOF
+
+      - name: Health check
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 24); do
+            if curl -fsS --max-time 10 https://81-26-181-247.sslip.io/health >/dev/null; then
+              echo "Health check passed"
+              exit 0
+            fi
+            echo "Attempt $attempt failed; retrying in 5s"
+            sleep 5
+          done
+          echo "Health check failed"
+          exit 1

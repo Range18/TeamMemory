@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: backend
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: teammemory
+          POSTGRES_PASSWORD: teammemory
+          POSTGRES_DB: analytics_checks
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U teammemory -d analytics_checks"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore TeamMemory.sln
+
+      - name: Build
+        run: dotnet build TeamMemory.sln -c Release --no-restore
+
+      - name: Analysis checks (no database)
+        run: dotnet run -c Release --no-build --project tests/AnalyticsService.Checks/AnalyticsService.Checks.csproj -- --analysis-only
+
+      - name: PostgreSQL integration checks
+        env:
+          ANALYTICS_CHECKS_CONNECTION: Host=localhost;Port=5433;Username=teammemory;Password=teammemory
+        run: dotnet run -c Release --no-build --project tests/AnalyticsService.Checks/AnalyticsService.Checks.csproj
+
+  frontend:
+    name: frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+  docker:
+    name: docker (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: analytics
+            context: .
+            file: src/AnalyticsService/Dockerfile
+          - name: dashboard
+            context: .
+            file: src/DashboardService/Dockerfile
+          - name: ingestion
+            context: .
+            file: src/IngestionService/Dockerfile
+          - name: frontend
+            context: ./frontend
+            file: frontend/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: false
+          cache-from: type=gha,scope=ci-${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=ci-${{ matrix.name }}
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [backend, frontend, docker]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check job results
+        run: |
+          test "${{ needs.backend.result }}" = "success"
+          test "${{ needs.frontend.result }}" = "success"
+          test "${{ needs.docker.result }}" = "success"

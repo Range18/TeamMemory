@@ -74,7 +74,7 @@ Telegram -> https://teammemory-webhook.grishuna0806.workers.dev/webhook
          -> Ingestion
 ```
 
-Код Worker: [`deploy/cloudflare-worker.js`](../deploy/cloudflare-worker.js).
+Worker уже развёрнут и работает; его исходник в репозитории не хранится.
 Worker публичный, но VM проверяет `X-Telegram-Bot-Api-Secret-Token`, поэтому
 запрос без секрета получает `401`.
 
@@ -130,6 +130,9 @@ tmux attach -t logs
 Закрыть сессию: `tmux kill-session -t logs`.
 
 ## Обновить код
+
+Релизы деплоятся автоматически через GitHub Actions (`.github/workflows/release.yml`).
+Команда ниже — для ручного обновления без создания релиза.
 
 ```powershell
 ssh -i ~/.ssh/id_ed25519 yc-user@81.26.181.247 `
