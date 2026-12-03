@@ -110,6 +110,11 @@ dc run --rm --no-deps ingestion --register-telegram-webhook
 секрета webhook. Не включайте Development в production. Автоматическая
 регистрация и ngrok остаются инструментами локальной разработки.
 
+> В демо-окружении Yandex Cloud команда выше не работает: с VM недоступен
+> `api.telegram.org`, а Telegram не может открыть входящее соединение к VM.
+> Там webhook доставляется через Cloudflare Worker, и порядок действий другой —
+> см. [yandex-cloud-demo.md](yandex-cloud-demo.md).
+
 ## Проверка сценария и диагностика
 
 Добавьте бота в тестовую Telegram-группу; настройте privacy mode через BotFather

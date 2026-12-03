@@ -10,6 +10,8 @@ Analytics сохраняет Telegram-события в PostgreSQL, анализ
 OpenAI-совместимый HTTP API модели и публикует события задач, блокеров и риска для Dashboard.
 Запуск описан в [документации Analytics](src/AnalyticsService/README.md) и
 [инструкции Docker](docs/docker-run.md).
+Демо в Yandex Cloud (VM, домен, остановка/запуск, стоимость) —
+[docs/yandex-cloud-demo.md](docs/yandex-cloud-demo.md).
 GitHub-коннекторы — в планах.
 
 ## Архитектура
