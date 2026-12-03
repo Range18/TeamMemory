@@ -172,6 +172,46 @@ MassTransit повторно подключается к RabbitMQ; consumers у�
 внешний мониторинг рестартов, очередей, ошибок и возраста неопубликованного outbox.
 Допустимы повторные доставки; абсолютная гарантия отсутствия потерь не заявляется.
 
+## CI/CD: GitHub Actions
+
+В репозитории два workflow:
+
+- `.github/workflows/ci.yml` — на каждый pull request и push в `main`: сборка solution,
+  `--analysis-only` проверки, интеграционные проверки с PostgreSQL, сборка frontend и
+  проверочная сборка четырёх Docker-образов без публикации. Агрегирующая job `ci-ok`
+  используется как обязательная проверка в branch protection.
+- `.github/workflows/release.yml` — на публикацию GitHub Release и вручную через
+  `workflow_dispatch`: собирает четыре образа, публикует их в GHCR с тегом релиза,
+  затем по SSH обновляет VM и проверяет `/health`.
+
+Релизный деплой использует `docker-compose.release.yml` — override, который подменяет
+`image:` на `ghcr.io/range18/teammemory-<service>:<tag>`. Основной
+`docker-compose.production.yml` и `.env.production` не меняются: секреты и база
+остаются на VM.
+
+Секреты репозитория:
+
+- `VM_HOST`, `VM_USER`, `VM_SSH_KEY` — обязательные;
+- `VM_KNOWN_HOSTS` — опционально, для строгой проверки host key.
+
+Первый релиз:
+
+1. Смержить изменения в `main` (или `demo`) и дождаться зелёного `ci-ok`.
+2. Создать GitHub Release с тегом вида `v1.0.0`.
+3. Дождаться job `deploy`: workflow сделает на VM `git checkout` тега,
+   `docker compose pull`, `up -d --no-build` и health-check.
+
+Пакеты GHCR после первого релиза по умолчанию приватные. Если VM должна тянуть их
+без логина, откройте каждый package → Settings → Change visibility → Public.
+Альтернатива — добавить секрет `GHCR_TOKEN` с правом `read:packages` и выполнить
+`docker login ghcr.io` на VM.
+
+Откат: запустить `Release` через `workflow_dispatch` с предыдущим тегом. Образы
+старых релизов остаются в GHCR, поэтому пересборка не нужна.
+
+Ограничения: VM должна быть запущена; `ghcr.io` должен быть доступен с VM;
+тег обязан соответствовать `vX.Y.Z`.
+
 ## Схема БД и обновление
 
 `AnalyticsStore.Initialize` использует PostgreSQL advisory lock и

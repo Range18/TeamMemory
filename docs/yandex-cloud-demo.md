@@ -131,6 +131,9 @@ tmux attach -t logs
 
 ## Обновить код
 
+Релизы деплоятся автоматически через GitHub Actions (`.github/workflows/release.yml`).
+Команда ниже — для ручного обновления без создания релиза.
+
 ```powershell
 ssh -i ~/.ssh/id_ed25519 yc-user@81.26.181.247 `
   "cd ~/TeamMemory && git pull && sudo env COMPOSE_PARALLEL_LIMIT=1 COMPOSE_BAKE=false docker compose --env-file .env.production -f docker-compose.production.yml build && sudo docker compose --env-file .env.production -f docker-compose.production.yml up -d"
