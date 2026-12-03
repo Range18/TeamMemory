@@ -201,10 +201,21 @@ MassTransit повторно подключается к RabbitMQ; consumers у�
 3. Дождаться job `deploy`: workflow сделает на VM `git checkout` тега,
    `docker compose pull`, `up -d --no-build` и health-check.
 
-Пакеты GHCR после первого релиза по умолчанию приватные. Если VM должна тянуть их
-без логина, откройте каждый package → Settings → Change visibility → Public.
-Альтернатива — добавить секрет `GHCR_TOKEN` с правом `read:packages` и выполнить
+Пакеты, опубликованные через `GITHUB_TOKEN` из публичного репозитория, наследуют
+его видимость: образы доступны для анонимного `docker pull` без логина на VM.
+Проверить можно на VM:
+
+```bash
+sudo docker manifest inspect ghcr.io/range18/teammemory-analytics:v1.0.0 >/dev/null && echo ok
+```
+
+Если пакет всё же приватный, откройте его → Settings → Change visibility → Public
+или добавьте секрет `GHCR_TOKEN` с правом `read:packages` и выполните
 `docker login ghcr.io` на VM.
+
+В branch protection требуется проверка `ci-ok`. Настроить её может только
+администратор репозитория: Settings → Branches → Add branch protection rule →
+Require status checks to pass → `ci-ok`.
 
 Откат: запустить `Release` через `workflow_dispatch` с предыдущим тегом. Образы
 старых релизов остаются в GHCR, поэтому пересборка не нужна.

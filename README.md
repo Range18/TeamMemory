@@ -1,5 +1,7 @@
 # AI-Агент для анализа активности команды
 
+[![CI](https://github.com/Range18/TeamMemory/actions/workflows/ci.yml/badge.svg)](https://github.com/Range18/TeamMemory/actions/workflows/ci.yml)
+
 > **Кратко:** TeamMemory собирает события рабочих чатов через RabbitMQ, анализирует их через LLM API, сохраняет задачи в PostgreSQL и передаёт Dashboard события новых задач, блокеров и риска. Сейчас реализован основной Telegram-сценарий.
 
 ## О проекте
@@ -12,6 +14,7 @@ OpenAI-совместимый HTTP API модели и публикует соб
 [инструкции Docker](docs/docker-run.md).
 Демо в Yandex Cloud (VM, домен, остановка/запуск, стоимость) —
 [docs/yandex-cloud-demo.md](docs/yandex-cloud-demo.md).
+CI/CD и релизный деплой — [docs/deployment.md](docs/deployment.md#cicd-github-actions).
 GitHub-коннекторы — в планах.
 
 ## Архитектура
@@ -176,7 +179,8 @@ Analytics подписан на все восемь конкретных соб�
 - GitHub webhooks не реализованы.
 - Для AI-анализа нужно настроить доступный LLM API и модель; команда определяется автоматически по ID чата.
 - HMAC для GitHub не реализован.
-- Inbox/outbox Analytics хранятся в PostgreSQL. Редактирования Telegram и Git пока только логируются; CI отсутствует.
+- Inbox/outbox Analytics хранятся в PostgreSQL. Редактирования Telegram и Git пока только логируются.
+  CI описан в [docs/deployment.md](docs/deployment.md#cicd-github-actions).
 - Регистрация групп в Dashboard через `groups.updated.v1` пока внешняя; для локального демо
   группа создаётся из `DEMO_GROUP_CHAT_ID`.
 
