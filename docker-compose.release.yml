@@ -14,6 +14,11 @@ services:
     image: ghcr.io/range18/teammemory-analytics:${APP_IMAGE_TAG:?Set APP_IMAGE_TAG}
   dashboard:
     image: ghcr.io/range18/teammemory-dashboard:${APP_IMAGE_TAG:?Set APP_IMAGE_TAG}
+    # Демо на Yandex Cloud: DNS отдаёт недоступный из VM адрес api.telegram.org.
+    # Пиним рабочий IP, чтобы Mini App мог подготовить request_chat-кнопку.
+    # При смене адреса задайте TELEGRAM_API_IP в .env.production.
+    extra_hosts:
+      - "api.telegram.org:${TELEGRAM_API_IP:-149.154.167.220}"
   ingestion:
     image: ghcr.io/range18/teammemory-ingestion:${APP_IMAGE_TAG:?Set APP_IMAGE_TAG}
   frontend:
