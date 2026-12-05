@@ -71,7 +71,6 @@ Copy-Item .env.example .env
 | `ConnectionStrings__Postgres` | Строка подключения Dashboard к PostgreSQL |
 | `MINIAPP_DEVELOPMENT_MANAGER_ID` | Development-пользователь для входа в браузере без Telegram |
 | `TELEGRAM_WEBHOOK_SECRET` | Необязательный секрет заголовка Telegram webhook |
-| `DEMO_GROUP_CHAT_ID`, `DEMO_GROUP_TITLE` | Демо-группа, которую Dashboard создаёт в Development |
 | `RabbitMq__*` | Подключение приложения к RabbitMQ |
 | `Analytics__ChatTeams__<ChatId>` | Необязательное переопределение команды; по умолчанию используется ID чата |
 | `Analytics__*`, `LlmApi__*` | Интервалы, лимиты и остальные параметры; полный набор в `.env.example` |
@@ -81,7 +80,7 @@ Copy-Item .env.example .env
 ## Telegram и ngrok
 
 1. Создайте бота в @BotFather и добавьте токен в `.env`.
-2. Добавьте бота в группу и отключите privacy mode (`/setprivacy` → `Disable`) или сделайте его администратором.
+2. Группы подключаются через Mini App: админ группы нажимает «Добавить группу», выбирает чат в нативном списке Telegram, и бот добавляется в группу автоматически. Для чтения сообщений бот должен быть администратором или у него должен быть отключён privacy mode (`/setprivacy` → `Disable`).
 3. Один раз авторизуйте ngrok:
 
 ```powershell
@@ -181,8 +180,8 @@ Analytics подписан на все восемь конкретных соб�
 - HMAC для GitHub не реализован.
 - Inbox/outbox Analytics хранятся в PostgreSQL. Редактирования Telegram и Git пока только логируются.
   CI описан в [docs/deployment.md](docs/deployment.md#cicd-github-actions).
-- Регистрация групп в Dashboard через `groups.updated.v1` пока внешняя; для локального демо
-  группа создаётся из `DEMO_GROUP_CHAT_ID`.
+- Группы регистрируются из `chat_shared`: Ingestion → `TelegramGroupConnected` → Dashboard.
+  Очередь `groups.updated.v1` остаётся для внешних обновлений групп и необязательна.
 
 ## Лицензии
 

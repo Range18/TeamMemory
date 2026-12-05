@@ -12,8 +12,6 @@ WEBHOOK_BASE_URL=
 MINIAPP_DEVELOPMENT_MANAGER_ID=123456789
 TELEGRAM_WEBHOOK_SECRET=
 ANALYTICS_POSTGRES_PORT=5434
-DEMO_GROUP_CHAT_ID=-1001234567890
-DEMO_GROUP_TITLE=Demo Team
 COMPOSE_PARALLEL_LIMIT=1
 COMPOSE_BAKE=false
 ```
@@ -56,8 +54,12 @@ WebSocket для SignalR. Все сервисы внутри Docker исполь
 
 ## Демо-сценарий
 
-Dashboard в Development создаёт демонстрационную группу `DEMO_GROUP_CHAT_ID` и привязывает
-её к `MINIAPP_DEVELOPMENT_MANAGER_ID`. Отправьте тестовое сообщение от имени сотрудника:
+Группа больше не создаётся автоматически. Подключите её через Mini App внутри Telegram:
+откройте личный чат с ботом, нажмите «Добавить группу» и выберите группу, где вы админ.
+Telegram добавит бота и пришлёт `chat_shared`, после чего группа появится в Dashboard.
+
+Для проверки Analytics без реальной группы отправьте тестовое сообщение с `chatId`
+подключённой группы от имени сотрудника (в примере — произвольный ID, подставьте свой):
 
 ```powershell
 Invoke-RestMethod -Method Post http://localhost:5081/api/dev/telegram/messages `
@@ -101,6 +103,6 @@ docker compose up -d ingestion
 Конфигурация предназначена для локальной разработки: используется Development-режим
 и тестовый вход `MiniApp:DevelopmentManagerId`. Пользователь `123456789` в Development
 видит все группы. В Production вход выполняется через подписанный Telegram `initData`,
-а группы должны быть зарегистрированы через `groups.updated.v1` / `group_managers`.
+а группы регистрируются из `chat_shared` (резервный канал — `groups.updated.v1`).
 
 Деплой на сервер: [deployment.md](deployment.md).
