@@ -126,7 +126,8 @@ if (app.Environment.IsDevelopment())
             MessageId = request.MessageId,
             SenderUsername = request.SenderUsername,
             Text = request.Text,
-            ReplyToMessageId = request.ReplyToMessageId,
+            ReplyToMessageId = request.ReplyToMessageId ?? request.ReplyToMessage?.MessageId,
+            ReplyToMessage = request.ReplyToMessage,
             SenderId = request.SenderId,
             ThreadId = request.ThreadId
         };
@@ -157,6 +158,7 @@ app.MapPost("/api/telegram/webhook", async (
         SenderUsername = message.From?.Username ?? message.From?.FirstName ?? "unknown",
         Text = message.Text ?? message.Caption ?? string.Empty,
         ReplyToMessageId = message.ReplyToMessage?.MessageId,
+        ReplyToMessage = TelegramReplyMapper.FromMessage(message.ReplyToMessage),
         SenderId = message.From!.Id,
         ThreadId = message.MessageThreadId,
         OccurredAt = new DateTimeOffset(DateTime.SpecifyKind(message.Date, DateTimeKind.Utc))

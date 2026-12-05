@@ -20,6 +20,7 @@ if (args.Contains("--llm-api-only"))
 EnvironmentConfigurationChecks.Run();
 ValidationChecks.Run();
 TaskChangeApplierChecks.Run();
+ReplyContextChecks.Run();
 await LlmApiChecks.Run();
 if (args.Contains("--analysis-only")) return;
 
@@ -54,6 +55,7 @@ try
     await CheckRisk();
     await CheckOutboxDelivery();
     await CheckLocks();
+    await CheckReplyBatches();
     Console.WriteLine("All PostgreSQL ORM checks passed.");
 }
 finally
@@ -76,6 +78,89 @@ async Task CheckDeduplication()
     db.InboxEvents.Remove(unbound);
     await db.SaveChangesAsync(ct);
     Console.WriteLine("PASS: concurrent deduplication and automatic chat team assignment");
+}
+
+async Task CheckReplyBatches()
+{
+    const long chat = -900;
+    var started = DateTimeOffset.UtcNow.AddMinutes(-5);
+    var original = Message(10) with { ChatId = chat, SenderId = 8, Text = "Fix authentication", OccurredAt = started };
+    var first = await InputFor(original);
+    await using var db = factory.CreateDbContext();
+    var created = TaskChangeApplier.Apply(first, new AnalysisResult
+    {
+        SchemaVersion = 1, Ambiguities = [], Changes = [new()
+        {
+            ChangeRef = "create", Action = "create_task", NewTaskRef = "auth", EmployeeId = 8,
+            Title = "Fix authentication", EvidenceEventIds = [original.EventId], Confidence = 1
+        }]
+    }, .85);
+    await AnalyticsStore.Apply(db, first, created, ct);
+    var taskId = created.Tasks.Single().Id;
+    var reply = Message(11) with
+    {
+        ChatId = chat, SenderId = 9, Text = "Checked, done", ReplyToMessageId = 10,
+        OccurredAt = started.AddMinutes(1),
+        ReplyToMessage = new() { ChatId = chat, MessageId = 10, Text = "Snapshot must not overwrite stored text" }
+    };
+    var second = await InputFor(reply, reply with { EventId = Guid.NewGuid(), MessageId = 12 });
+    Assert(second.Messages.Length == 2 && second.ContextMessages.Length == 1, "Reply context was duplicated.");
+    var context = second.ContextMessages.Single();
+    Assert(context.EventId == original.EventId && context.Text == original.Text && context.TaskIds.Contains(taskId),
+        "Original payload/history did not survive storage.");
+    Assert(second.Tasks.Any(t => t.Id == taskId && t.EmployeeId == 8), "Other participant's task was omitted.");
+    Assert((await db.InboxEvents.AsNoTracking().SingleAsync(e => e.EventId == original.EventId, ct)).BatchId == first.BatchId,
+        "Original message was moved to the new batch.");
+    await store.Accept(reply with { EventId = Guid.NewGuid() }, ct);
+    Assert(await db.InboxEvents.CountAsync(e => e.ChatId == chat && e.MessageId == 11, ct) == 1,
+        "Duplicate reply delivery was not deduplicated.");
+    var update = TaskChangeApplier.Apply(second, new AnalysisResult
+    {
+        SchemaVersion = 1, Ambiguities = [], Changes = [new()
+        {
+            ChangeRef = "done", Action = "set_status", TaskId = taskId, Status = "done",
+            EvidenceEventIds = [reply.EventId], Confidence = 1
+        }]
+    }, .85);
+    await AnalyticsStore.Apply(db, second, update, ct);
+    await AnalyticsStore.Apply(db, second, update, ct);
+    Assert(await db.TaskChanges.CountAsync(c => c.TaskId == taskId, ct) == 2, "Reply change was duplicated.");
+    Assert(AnalysisJson.Read<TrackedTask>((await db.Tasks.AsNoTracking().SingleAsync(t => t.Id == taskId, ct)).State)
+        .Status == "done", "Reply failed to update existing task.");
+    Assert((await db.AnalysisBatches.AsNoTracking().SingleAsync(b => b.Id == first.BatchId, ct)).Status == "applied",
+        "Previous batch was reopened.");
+
+    var fallback = await InputFor(reply with
+    {
+        EventId = Guid.NewGuid(), MessageId = 13, ReplyToMessageId = 77,
+        ReplyToMessage = new() { ChatId = chat, MessageId = 77, Text = "Unseen original", SenderId = 8 }
+    });
+    Assert(fallback.ContextMessages.Single() is { Text: "Unseen original", EventId: null, ContentUnavailable: false },
+        "Ingestion snapshot did not survive storage.");
+    // Both startup and input replay must work without changing the existing database schema/data.
+    await store.Initialize(ct);
+    await using var restarted = factory.CreateDbContext();
+    var resumed = await store.NextBatch(restarted, ct) ?? throw new Exception("Reply batch lost on restart.");
+    Assert(AnalysisJson.Write(resumed.Input) == AnalysisJson.Write(fallback), "Reply snapshot changed on restart.");
+    await AnalyticsStore.FailBatch(restarted, fallback.BatchId, "applied", "test complete", ct);
+    Console.WriteLine("PASS: persisted reply batches, cross-author task update, snapshot fallback, restart and duplicate protection");
+
+    async Task<AnalysisInput> InputFor(params TelegramMessageCreated[] events)
+    {
+        foreach (var message in events) await store.Accept(message, ct);
+        await using var context = factory.CreateDbContext();
+        var batch = new AnalysisBatch
+        {
+            TeamId = chat.ToString(), SourceInstance = "default", ChatId = chat,
+            CreatedAt = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero)
+        };
+        context.AnalysisBatches.Add(batch);
+        await context.SaveChangesAsync(ct);
+        var eventIds = events.Select(e => e.EventId).ToArray();
+        await context.InboxEvents.Where(e => eventIds.Contains(e.EventId))
+            .ExecuteUpdateAsync(update => update.SetProperty(e => e.BatchId, batch.Id), ct);
+        return (await store.NextBatch(context, ct) ?? throw new Exception("No reply batch.")).Input;
+    }
 }
 
 async Task CheckBatchingAndApplication()

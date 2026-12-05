@@ -7,4 +7,5 @@ public sealed record PublishTelegramMessageRequest(
     string Text,
     long? ReplyToMessageId = null,
     long? SenderId = null,
-    long? ThreadId = null);
+    long? ThreadId = null,
+    Shared.Contracts.Telegram.TelegramReplySnapshot? ReplyToMessage = null);

@@ -92,12 +92,37 @@ public sealed class AnalyticsStore(IDbContextFactory<AnalyticsDbContext> context
         if (batch.Input is not null)
             return new(AnalysisJson.Read<AnalysisInput>(batch.Input), batch.Result, batch.Attempts);
 
-        var messages = await db.InboxEvents.AsNoTracking().Where(e => e.BatchId == batch.Id)
+        var incoming = await db.InboxEvents.AsNoTracking().Where(e => e.BatchId == batch.Id)
             .OrderBy(e => e.OccurredAt).ThenBy(e => e.EventId)
-            .Select(e => new AnalysisMessage(e.EventId, e.MessageId, e.EmployeeId, e.Author, e.Text, e.OccurredAt))
             .ToArrayAsync(ct);
+        var replyIds = incoming.Select(e => ReplyContextBuilder.ReadEvent(e).ReplyToMessageId)
+            .OfType<long>().Where(id => id > 0).Distinct().Take(ReplyContextBuilder.MaxContextMessages).ToArray();
+        var originals = await db.InboxEvents.AsNoTracking().Where(e => e.TeamId == batch.TeamId
+            && e.SourceInstance == batch.SourceInstance && e.ChatId == batch.ChatId && replyIds.Contains(e.MessageId))
+            .ToArrayAsync(ct);
+        var (messages, context) = ReplyContextBuilder.Build(incoming, originals);
+
+        // History identifies the actual evidence message, not every task in its old batch.
+        var originalBatchIds = originals.Where(e => e.BatchId != null).Select(e => e.BatchId!.Value).Distinct().ToArray();
+        var history = await (from change in db.TaskChanges.AsNoTracking()
+            join task in db.Tasks.AsNoTracking() on change.TaskId equals task.Id
+            where task.TeamId == batch.TeamId && change.BatchId != null && originalBatchIds.Contains(change.BatchId.Value)
+            select new { change.TaskId, change.BatchId, change.Payload }).ToArrayAsync(ct);
+        var linkedTaskIds = new HashSet<Guid>();
+        for (var index = 0; index < context.Length; index++)
+        {
+            var original = originals.SingleOrDefault(e => e.EventId == context[index].EventId);
+            if (original is null) continue;
+            var taskIds = history.Where(h => h.BatchId == original.BatchId
+                && AnalysisJson.Read<AnalysisChange>(h.Payload).EvidenceEventIds.Contains(original.EventId))
+                .Select(h => h.TaskId).Distinct().ToArray();
+            context[index] = context[index] with { TaskIds = taskIds };
+            linkedTaskIds.UnionWith(taskIds);
+        }
         var employees = messages.Select(m => m.EmployeeId).Distinct().ToArray();
-        var states = await db.Tasks.Where(t => t.TeamId == batch.TeamId && employees.Contains(t.EmployeeId))
+        var linkedIds = linkedTaskIds.ToArray();
+        var states = await db.Tasks.Where(t => t.TeamId == batch.TeamId
+                && (employees.Contains(t.EmployeeId) || linkedIds.Contains(t.Id)))
             .Select(t => t.State).ToArrayAsync(ct);
         if (states.Length > 20)
         {
@@ -105,7 +130,12 @@ public sealed class AnalyticsStore(IDbContextFactory<AnalyticsDbContext> context
             return null;
         }
         var input = new AnalysisInput(batch.Id, batch.TeamId, messages,
-            states.Select(AnalysisJson.Read<TrackedTask>).ToArray());
+            states.Select(AnalysisJson.Read<TrackedTask>).ToArray())
+        {
+            SourceInstance = batch.SourceInstance,
+            ChatId = batch.ChatId,
+            ContextMessages = context
+        };
         var json = AnalysisJson.Write(input);
         await db.AnalysisBatches.Where(b => b.Id == batch.Id)
             .ExecuteUpdateAsync(update => update.SetProperty(b => b.Input, json), ct);

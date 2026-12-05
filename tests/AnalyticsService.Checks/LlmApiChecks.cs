@@ -9,7 +9,12 @@ internal static class LlmApiChecks
     public static async Task Run()
     {
         var input = new AnalysisInput(Guid.NewGuid(), "team-a",
-            [new AnalysisMessage(Guid.NewGuid(), 1, 7, "developer", "Work update", DateTimeOffset.UtcNow)], []);
+            [new AnalysisMessage(Guid.NewGuid(), 2, 7, "developer", "Done", DateTimeOffset.UtcNow, 1)], [])
+        {
+            SourceInstance = "default",
+            ChatId = -100,
+            ContextMessages = [new(1, Guid.NewGuid(), 8, "owner", "Fix authentication", DateTimeOffset.UtcNow.AddMinutes(-5), false)]
+        };
         var settings = new LlmApiOptions { Endpoint = "https://llm.example/v1/chat/completions", Model = "test-model", ApiKey = "test-key" };
         var analyzer = Create(settings, async (request, ct) =>
         {
@@ -24,6 +29,11 @@ internal static class LlmApiChecks
             var messages = body.GetProperty("messages");
             Assert(messages[0].GetProperty("role").GetString() == "system", "Missing system instructions.");
             Assert(messages[1].GetProperty("content").GetString() == AnalysisJson.Write(input), "Input snapshot changed in transit.");
+            using var snapshot = JsonDocument.Parse(messages[1].GetProperty("content").GetString()!);
+            Assert(snapshot.RootElement.GetProperty("messages")[0].GetProperty("reply_to_message_id").GetInt64() == 1,
+                "Reply link did not reach LLM.");
+            Assert(snapshot.RootElement.GetProperty("context_messages")[0].GetProperty("text").GetString() == "Fix authentication",
+                "Original message did not reach LLM.");
             return Completion("{\"schema_version\":1,\"changes\":[],\"ambiguities\":[]}");
         });
         var result = await analyzer.Analyze(input, CancellationToken.None);

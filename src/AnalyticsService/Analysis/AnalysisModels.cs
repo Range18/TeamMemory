@@ -60,7 +60,14 @@ public sealed class AnalyticsOptions : IValidatableObject
 }
 
 public sealed record AnalysisMessage(Guid EventId, long MessageId, long EmployeeId,
-    string Author, string Text, DateTimeOffset OccurredAt);
+    string Author, string Text, DateTimeOffset OccurredAt, long? ReplyToMessageId = null);
+
+public sealed record AnalysisReplyContext(long MessageId, Guid? EventId, long? EmployeeId,
+    string? Author, string? Text, DateTimeOffset? OccurredAt, bool ContentUnavailable)
+{
+    public Guid[] TaskIds { get; init; } = [];
+    public bool TextTruncated { get; init; }
+}
 
 public sealed class TrackedTask
 {
@@ -79,7 +86,12 @@ public sealed class TrackedTask
 }
 
 public sealed record AnalysisInput(Guid BatchId, string TeamId,
-    AnalysisMessage[] Messages, TrackedTask[] Tasks);
+    AnalysisMessage[] Messages, TrackedTask[] Tasks)
+{
+    public string? SourceInstance { get; init; }
+    public long? ChatId { get; init; }
+    public AnalysisReplyContext[] ContextMessages { get; init; } = [];
+}
 
 public sealed record AnalysisResult
 {

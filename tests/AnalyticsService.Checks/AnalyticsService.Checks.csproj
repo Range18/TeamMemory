@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/AnalyticsService/AnalyticsService.csproj" />
+    <ProjectReference Include="../../src/IngestionService/IngestionService.csproj" />
   </ItemGroup>
 </Project>

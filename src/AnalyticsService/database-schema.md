@@ -126,8 +126,8 @@ erDiagram
 
 Другие JSONB-поля:
 
-- `inbox_events.payload` — исходный `TelegramMessageCreated` с исходными именами C#-полей, например `EventId` и `ChatId`;
-- `analysis_batches.input` — `AnalysisInput`: `batch_id`, `team_id`, `messages`, `tasks`;
+- `inbox_events.payload` — исходный `TelegramMessageCreated` с исходными именами C#-полей, например `EventId` и `ChatId`. Необязательные `ReplyToMessageId` и `ReplyToMessage` сохраняют reply-связь и снимок исходного сообщения без добавления колонок;
+- `analysis_batches.input` — `AnalysisInput`: `batch_id`, `team_id`, `source_instance`, `chat_id`, `messages`, `context_messages`, `tasks`. Новые сообщения содержат необязательный `reply_to_message_id`. Контекст содержит `message_id`, необязательный `event_id`, автора, текст, время, флаги `content_unavailable`/`text_truncated` и `task_ids`. В старых снимках дополнительные поля могут отсутствовать;
 - `analysis_batches.result` — `AnalysisResult`: `schema_version`, `changes`, `ambiguities`;
 - `task_changes.payload` — `AnalysisChange`, а для `set_risk` — объект `{ "at_risk": true/false }`;
 - `outbox_messages.payload` — сериализованное аналитическое событие с исходными именами C#-полей, например `EventId` и `TaskId`.
