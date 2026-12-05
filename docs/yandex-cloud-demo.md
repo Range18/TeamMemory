@@ -14,7 +14,8 @@
 | Диск | 20 GB network-HDD |
 | RAM / CPU | 4 GB / 2 vCPU |
 
-Код на VM: `/home/yc-user/TeamMemory`, ветка `demo`.
+Код на VM: `/home/yc-user/TeamMemory`. Release-workflow оставляет репозиторий
+на теге `vX.Y.Z` (detached); вручную на другую ветку не переключайте.
 Секреты: `/home/yc-user/TeamMemory/.env.production` (права `600`).
 
 ## Остановить на ночь
