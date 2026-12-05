@@ -1,6 +1,5 @@
 using GroupDashboard.Api.Auth;
 using GroupDashboard.Api.Data;
-using GroupDashboard.Api.Entities;
 using GroupDashboard.Api.Hubs;
 using GroupDashboard.Api.Messaging;
 using GroupDashboard.Api.Services;
@@ -33,6 +32,7 @@ builder.Services.AddOptions<DigestOptions>().BindConfiguration("Digest")
         "Invalid digest notification settings.").ValidateOnStart();
 builder.Services.AddScoped<AnalyticsEventInbox>();
 builder.Services.AddScoped<GroupDigestService>();
+builder.Services.AddScoped<GroupRegistrar>();
 builder.Services.AddHostedService<DigestNotificationWorker>();
 
 builder.Services
@@ -47,6 +47,7 @@ var groupUpdatesQueue = rabbitMq["QueueName"] ?? "groups.updated.v1";
 builder.Services.AddMassTransit(x =>
 {
     x.AddConsumer<GroupUpdatesConsumer>().ExcludeFromConfigureEndpoints();
+    x.AddConsumer<GroupRegistrationConsumer>();
     x.AddConsumer<AnalyticsEventConsumer<NewTaskReported>>();
     x.AddConsumer<AnalyticsEventConsumer<BlockerDetected>>();
     x.AddConsumer<AnalyticsEventConsumer<TaskAtRisk>>();
@@ -122,38 +123,6 @@ await using (var scope = app.Services.CreateAsyncScope())
     await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7421983103)");
     await db.Database.ExecuteSqlRawAsync(await schemaReader.ReadToEndAsync());
     await schemaTransaction.CommitAsync();
-
-    // Demo shortcut: there is no group-registration publisher in the repository yet.
-    // Set Demo:SeedGroupChatId and Demo:SeedManagerTelegramId to create one group and
-    // link it to a manager. Empty values disable the seed.
-    var seedManager = long.TryParse(app.Configuration["Demo:SeedManagerTelegramId"], out var parsedManager)
-        ? parsedManager
-        : app.Configuration.GetValue<long?>("MiniApp:DevelopmentManagerId");
-    var seedTitle = app.Configuration["Demo:SeedGroupTitle"];
-    if (long.TryParse(app.Configuration["Demo:SeedGroupChatId"], out var seedChatId)
-        && seedChatId != 0 && seedManager is { } manager && !string.IsNullOrWhiteSpace(seedTitle))
-    {
-        if (await db.Groups.FindAsync(seedChatId) is null)
-        {
-            db.Groups.Add(new GroupEntity
-            {
-                ChatId = seedChatId,
-                Title = seedTitle,
-                Status = "member",
-                UpdatedAtUtc = DateTimeOffset.UtcNow
-            });
-        }
-        if (!await db.GroupManagers.AnyAsync(x => x.ChatId == seedChatId && x.ManagerTelegramId == manager))
-        {
-            db.GroupManagers.Add(new GroupManagerEntity
-            {
-                ChatId = seedChatId,
-                ManagerTelegramId = manager,
-                ConnectedAtUtc = DateTimeOffset.UtcNow
-            });
-        }
-        await db.SaveChangesAsync();
-    }
 }
 
 

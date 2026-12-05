@@ -99,8 +99,6 @@ services:
       RabbitMq__Host: rabbitmq
       Telegram__BotToken: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN in .env}
       MiniApp__DevelopmentManagerId: ${MINIAPP_DEVELOPMENT_MANAGER_ID:-123456789}
-      Demo__SeedGroupChatId: ${DEMO_GROUP_CHAT_ID:--1001234567890}
-      Demo__SeedGroupTitle: ${DEMO_GROUP_TITLE:-Demo Team}
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/health/ready"]
       interval: 10s

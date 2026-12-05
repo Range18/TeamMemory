@@ -126,10 +126,6 @@ services:
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__Postgres: 'Host=postgres;Port=5432;Database=group_dashboard;Username=${POSTGRES_USER:?Set POSTGRES_USER};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}'
       Telegram__BotToken: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN}
-      # Optional demo seed: link an existing Telegram group to one manager.
-      Demo__SeedGroupChatId: ${DEMO_GROUP_CHAT_ID:-}
-      Demo__SeedGroupTitle: ${DEMO_GROUP_TITLE:-Demo Team}
-      Demo__SeedManagerTelegramId: ${DEMO_MANAGER_TELEGRAM_ID:-}
       # For a browser-only demo without Telegram initData, set
       # ASPNETCORE_ENVIRONMENT: Development and MINIAPP_DEVELOPMENT_MANAGER_ID.
     healthcheck: *web-health

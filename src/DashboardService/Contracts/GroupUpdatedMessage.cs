@@ -1,7 +1,8 @@
 namespace GroupDashboard.Api.Contracts;
 
 // Контракт входящего сообщения от внешнего Telegram-сервиса.
-// ManagerTelegramId заполняется для события chat_shared (первичная привязка группы).
+// ManagerTelegramId заполняется при первичной привязке группы к менеджеру.
+// Первичная привязка из Mini App приходит отдельным событием TelegramGroupConnected.
 public sealed record GroupUpdatedMessage(
     long ChatId,
     string Title,
