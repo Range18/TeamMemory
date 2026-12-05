@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using System.Text.Json;
 using AnalyticsService.Infrastructure.Persistence;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Shared.Contracts.Analytics;
+using Shared.Observability;
 
 namespace AnalyticsService.Processing;
 
@@ -44,7 +46,19 @@ public sealed class OutboxPublisher(IDbContextFactory<AnalyticsDbContext> contex
                 _ => throw new InvalidOperationException("Unknown analytics event type.")
             };
             var message = (TaskAnalyticsEvent)JsonSerializer.Deserialize(item.Payload, type)!;
-            await bus.Publish(message, type, context => context.MessageId = item.EventId, ct);
+            using var activity = TeamMemoryTelemetry.StartActivity("analytics.outbox.publish", ActivityKind.Producer, item.TraceParent);
+            activity?.SetTag("messaging.event_id", item.EventId);
+            activity?.SetTag("messaging.event_type", item.EventType);
+            try
+            {
+                await bus.Publish(message, type, context => context.MessageId = item.EventId, ct);
+            }
+            catch (Exception exception)
+            {
+                activity?.SetStatus(ActivityStatusCode.Error, exception.GetType().Name);
+                throw;
+            }
+            activity?.SetTag("analytics.outbox.published", true);
             checkpoint?.Hit("outbox_after_publish");
             // Crash here may redeliver the same EventId. Subscribers must deduplicate by EventId.
             var publishedAt = DateTimeOffset.UtcNow;

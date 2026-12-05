@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Npgsql;
 using Shared.Contracts.Analytics;
 using Shared.Contracts.Telegram;
+using Shared.Observability;
 using AnalyticsService.Processing;
 
 namespace AnalyticsService.Infrastructure.Persistence;
@@ -66,7 +67,8 @@ public sealed partial class AnalyticsStore(IDbContextFactory<AnalyticsDbContext>
             Text = dto.Text,
             OccurredAt = dto.OccurredAt,
             CorrelationId = dto.CorrelationId,
-            Payload = JsonSerializer.Serialize(message)
+            Payload = JsonSerializer.Serialize(message),
+            TraceParent = TeamMemoryTelemetry.CurrentTraceParent
         });
         foreach (var old in previous.Where(e => e.MessageVersion < version
             || (e.MessageVersion == version && e.SourceRevision < sourceRevision))) old.Superseded = true;
@@ -122,6 +124,7 @@ public sealed partial class AnalyticsStore(IDbContextFactory<AnalyticsDbContext>
             var messages = await db.InboxEvents.Where(e => e.BatchId == null && !e.Superseded && e.TeamId == group.TeamId
                     && e.SourceInstance == group.SourceInstance && e.ChatId == group.ChatId && e.ThreadId == group.ThreadId)
                 .OrderBy(e => e.ReceivedAt).ThenBy(e => e.EventId).Take(settings.MaxMessages).ToListAsync(ct);
+            batch.TraceParent = messages.FirstOrDefault(m => m.TraceParent is not null)?.TraceParent;
             db.AnalysisBatches.Add(batch);
             foreach (var message in messages) message.BatchId = batch.Id;
         }
@@ -143,7 +146,7 @@ public sealed partial class AnalyticsStore(IDbContextFactory<AnalyticsDbContext>
             .OrderBy(b => b.CreatedAt).ThenBy(b => b.Sequence).FirstOrDefaultAsync(ct);
         if (batch is null) return null;
         if (batch.Input is not null)
-            return new(AnalysisJson.Read<AnalysisInput>(batch.Input), batch.Result, batch.Attempts);
+            return new(AnalysisJson.Read<AnalysisInput>(batch.Input), batch.Result, batch.Attempts, batch.TraceParent);
 
         try
         {
@@ -156,7 +159,7 @@ public sealed partial class AnalyticsStore(IDbContextFactory<AnalyticsDbContext>
             var json = AnalysisJson.Write(input);
             await db.AnalysisBatches.Where(b => b.Id == batch.Id)
                 .ExecuteUpdateAsync(update => update.SetProperty(b => b.Input, json), ct);
-            return new(input, null, batch.Attempts);
+            return new(input, null, batch.Attempts, batch.TraceParent);
         }
         catch (AnalysisValidationException exception)
         {
@@ -292,8 +295,9 @@ public sealed partial class AnalyticsStore(IDbContextFactory<AnalyticsDbContext>
         {
             EventId = message.EventId,
             EventType = message.GetType().Name,
-            Payload = JsonSerializer.Serialize(message, message.GetType())
+            Payload = JsonSerializer.Serialize(message, message.GetType()),
+            TraceParent = TeamMemoryTelemetry.CurrentTraceParent
         });
 }
 
-public sealed record PendingAnalysis(AnalysisInput Input, string? Result, int Attempts);
+public sealed record PendingAnalysis(AnalysisInput Input, string? Result, int Attempts, string? TraceParent = null);

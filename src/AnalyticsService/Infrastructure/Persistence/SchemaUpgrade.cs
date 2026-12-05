@@ -7,7 +7,10 @@ public static class SchemaUpgrade
         ALTER TABLE inbox_events ADD COLUMN IF NOT EXISTS source_revision bigint NOT NULL DEFAULT 0;
         ALTER TABLE inbox_events ADD COLUMN IF NOT EXISTS superseded boolean NOT NULL DEFAULT false;
         ALTER TABLE inbox_events ADD COLUMN IF NOT EXISTS review_reason text;
+        ALTER TABLE inbox_events ADD COLUMN IF NOT EXISTS trace_parent text;
         ALTER TABLE analysis_batches ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 1;
+        ALTER TABLE analysis_batches ADD COLUMN IF NOT EXISTS trace_parent text;
+        ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS trace_parent text;
         DO $sequence$
         BEGIN
             IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'analysis_batches'::regclass

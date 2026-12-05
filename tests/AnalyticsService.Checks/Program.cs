@@ -68,6 +68,7 @@ try
     await DeliveryScenarioChecks.Run(factory);
     await PersistenceCompatibilityChecks.Run(factory);
     await RecoveryAndGitChecks.Run(factory);
+    await TraceContextChecks.Run(factory);
     Console.WriteLine("All PostgreSQL ORM checks passed.");
 }
 finally

@@ -15,6 +15,7 @@ public sealed class InboxEvent
     public DateTimeOffset ReceivedAt { get; set; } = DateTimeOffset.UtcNow;
     public string CorrelationId { get; set; } = "";
     public string Payload { get; set; } = "";
+    public string? TraceParent { get; set; }
     public Guid? BatchId { get; set; }
     public long MessageVersion { get; set; }
     public long SourceRevision { get; set; }
