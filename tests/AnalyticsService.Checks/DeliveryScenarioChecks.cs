@@ -209,8 +209,13 @@ internal static class DeliveryScenarioChecks
             var next = await Next();
             Assert(next.Input.Messages.Length == 1 && next.Input.Messages[0].MessageId == 2, "In-flight arrival leaked into sent batch or was lost.");
             await using (var db = factory.CreateDbContext())
-                Assert((await db.AnalysisBatches.AsNoTracking().SingleAsync(b => b.Id == pending.Input.BatchId, ct)).Input == frozen,
+            {
+                // The column is jsonb, so PostgreSQL reorders keys and reformats the text.
+                // Compare through the same serializer to check the saved snapshot semantically.
+                var stored = (await db.AnalysisBatches.AsNoTracking().SingleAsync(b => b.Id == pending.Input.BatchId, ct)).Input;
+                Assert(AnalysisJson.Write(AnalysisJson.Read<AnalysisInput>(stored!)) == frozen,
                     "Saved input changed after arrival.");
+            }
             await ClearQueues();
         }
 

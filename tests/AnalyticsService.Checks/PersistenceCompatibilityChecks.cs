@@ -3,6 +3,8 @@ using AnalyticsService.Infrastructure.Persistence;
 using GroupDashboard.Api.Data;
 using GroupDashboard.Api.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -26,6 +28,9 @@ internal static class PersistenceCompatibilityChecks
         var store = new AnalyticsStore(factory, Options.Create(new AnalyticsOptions()));
         try
         {
+            // Initialize takes a session lock before EnsureCreated, so the database must exist first.
+            await using (var created = factory.CreateDbContext())
+                await created.GetService<IRelationalDatabaseCreator>().CreateAsync(CancellationToken.None);
             await store.Initialize(CancellationToken.None);
             var message = new TelegramMessageCreated
             { Source = "telegram", CorrelationId = "upgrade", ChatId = -1, MessageId = 1, SenderId = 7, SenderUsername = "dev", Text = "Keep this" };
