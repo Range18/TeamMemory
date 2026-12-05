@@ -14,4 +14,6 @@ public sealed class AnalysisBatch
     public string? Input { get; set; }
     public string? Result { get; set; }
     public string? Error { get; set; }
+    public int Revision { get; set; } = 1;
+    public long Sequence { get; set; }
 }

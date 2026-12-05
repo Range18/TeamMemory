@@ -46,9 +46,11 @@ builder.Services.AddMassTransit(x =>
     {
         cfg.Host(
             rabbitMq["Host"] ?? "localhost",
+            rabbitMq.GetValue<ushort>("Port", 5672),
             rabbitMq["VirtualHost"] ?? "/",
             h =>
             {
+                h.PublisherConfirmation = true;
                 h.Username(rabbitMq["Username"] ?? "teammemory");
                 h.Password(rabbitMq["Password"] ?? "teammemory");
             });
@@ -72,7 +74,7 @@ if (args.Contains("--register-telegram-webhook", StringComparer.Ordinal))
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await app.Services.GetRequiredService<ITelegramBotClient>().SetWebhook(
             $"{baseUrl!.TrimEnd('/')}/api/telegram/webhook",
-            allowedUpdates: new[] { UpdateType.Message }, secretToken: webhookSecret,
+            allowedUpdates: new[] { UpdateType.Message, UpdateType.EditedMessage }, secretToken: webhookSecret,
             cancellationToken: timeout.Token);
         app.Logger.LogInformation("Telegram webhook registered successfully.");
     }
@@ -143,34 +145,10 @@ app.MapPost("/api/telegram/webhook", async (
     IPublishEndpoint publishEndpoint,
     ILogger<Program> logger) =>
 {
-    if (update.Message is not { } message || message.From is null
-        || string.IsNullOrWhiteSpace(message.Text ?? message.Caption))
-    {
-        return Results.Ok();
-    }
-
-    var telegramMessage = new TelegramMessageCreated
-    {
-        Source = IntegrationEventSources.Telegram,
-        CorrelationId = Guid.NewGuid().ToString("N"),
-        ChatId = message.Chat.Id,
-        MessageId = message.MessageId,
-        SenderUsername = message.From?.Username ?? message.From?.FirstName ?? "unknown",
-        Text = message.Text ?? message.Caption ?? string.Empty,
-        ReplyToMessageId = message.ReplyToMessage?.MessageId,
-        ReplyToMessage = TelegramReplyMapper.FromMessage(message.ReplyToMessage),
-        SenderId = message.From!.Id,
-        ThreadId = message.MessageThreadId,
-        OccurredAt = new DateTimeOffset(DateTime.SpecifyKind(message.Date, DateTimeKind.Utc))
-    };
-
-    logger.LogInformation(
-        "Received Telegram webhook. ChatId: {ChatId}, MessageId: {MessageId}. Publishing event with EventId: {EventId}",
-        telegramMessage.ChatId,
-        telegramMessage.MessageId,
-        telegramMessage.EventId);
-
-    await publishEndpoint.Publish(telegramMessage);
+    // Await publisher confirmation before acknowledging the webhook. Failure returns 5xx for Telegram retry.
+    var eventId = await TelegramWebhookPublisher.Publish(update, app.Configuration["Telegram:SourceInstance"] ?? "default",
+        publishEndpoint, CancellationToken.None);
+    if (eventId is not null) logger.LogInformation("Published Telegram event {EventId}", eventId);
 
     return Results.Ok();
 });
@@ -190,7 +168,7 @@ if (app.Environment.IsDevelopment())
         try
         {
             var botClient = app.Services.GetRequiredService<ITelegramBotClient>();
-            await botClient.SetWebhook(webhookUrl, allowedUpdates: new[] { UpdateType.Message }, secretToken: webhookSecret);
+            await botClient.SetWebhook(webhookUrl, allowedUpdates: new[] { UpdateType.Message, UpdateType.EditedMessage }, secretToken: webhookSecret);
             app.Logger.LogInformation("Telegram webhook set: {WebhookUrl}", webhookUrl);
         }
         catch (Exception)

@@ -50,6 +50,7 @@ builder.Services.AddMassTransit(x =>
     x.AddConsumer<AnalyticsEventConsumer<NewTaskReported>>();
     x.AddConsumer<AnalyticsEventConsumer<BlockerDetected>>();
     x.AddConsumer<AnalyticsEventConsumer<TaskAtRisk>>();
+    x.AddConsumer<AnalyticsEventConsumer<TaskUpdated>>();
     x.AddConfigureEndpointsCallback((name, endpoint) =>
         endpoint.UseMessageRetry(r =>
         {

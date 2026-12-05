@@ -16,4 +16,8 @@ public sealed class InboxEvent
     public string CorrelationId { get; set; } = "";
     public string Payload { get; set; } = "";
     public Guid? BatchId { get; set; }
+    public long MessageVersion { get; set; }
+    public long SourceRevision { get; set; }
+    public bool Superseded { get; set; }
+    public string? ReviewReason { get; set; }
 }

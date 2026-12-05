@@ -17,16 +17,19 @@ public static partial class DigestFormatter
         var tasks = Section("new_task");
         var blockers = Section("blocker");
         var risks = Section("risk");
+        var updates = Section("update");
         var values = new Dictionary<string, string>
         {
             ["group_title"] = OneLine(title), ["date"] = date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
-            ["new_tasks"] = Lines(tasks), ["blockers"] = Lines(blockers), ["risks"] = Lines(risks)
+            ["new_tasks"] = Lines(tasks), ["blockers"] = Lines(blockers), ["risks"] = Lines(risks), ["updates"] = Lines(updates)
         };
         // One pass: placeholders in message text are data and cannot expand the template.
         var text = Placeholder().Replace(options.Template, match => values[match.Groups[1].Value]);
-        return new(chatId.ToString(CultureInfo.InvariantCulture), title,
+        if (updates.Length > 0 && !options.Template.Contains("{{updates}}", StringComparison.Ordinal))
+            text += "\n\nОбновления задач:\n" + Lines(updates);
+        return new DigestDto(chatId.ToString(CultureInfo.InvariantCulture), title,
             date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), options.TimeZone,
-            text, tasks, blockers, risks, items.Length, now);
+            text, tasks, blockers, risks, items.Length, now) { Updates = updates };
     }
 
     public static bool IsValidTemplate(string template) => !string.IsNullOrWhiteSpace(template)
@@ -43,6 +46,6 @@ public static partial class DigestFormatter
 
     private static string OneLine(string text) => string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
-    [GeneratedRegex(@"\{\{(group_title|date|new_tasks|blockers|risks)\}\}")]
+    [GeneratedRegex(@"\{\{(group_title|date|new_tasks|blockers|risks|updates)\}\}")]
     private static partial Regex Placeholder();
 }

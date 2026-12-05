@@ -11,6 +11,12 @@ using Npgsql;
 using Shared.Contracts.Analytics;
 using Shared.Contracts.Telegram;
 
+if (args.Contains("--rabbit-only"))
+{
+    await RabbitDeliveryChecks.Run();
+    return;
+}
+
 if (args.Contains("--llm-api-only"))
 {
     await LlmApiChecks.Run();
@@ -21,6 +27,8 @@ EnvironmentConfigurationChecks.Run();
 ValidationChecks.Run();
 TaskChangeApplierChecks.Run();
 ReplyContextChecks.Run();
+ContextScenarioChecks.Run();
+await TelegramDeliveryChecks.Run();
 await LlmApiChecks.Run();
 if (args.Contains("--analysis-only")) return;
 
@@ -56,6 +64,9 @@ try
     await CheckOutboxDelivery();
     await CheckLocks();
     await CheckReplyBatches();
+    await DeliveryScenarioChecks.Run(factory);
+    await PersistenceCompatibilityChecks.Run(factory);
+    await RecoveryAndGitChecks.Run(factory);
     Console.WriteLine("All PostgreSQL ORM checks passed.");
 }
 finally
@@ -135,7 +146,7 @@ async Task CheckReplyBatches()
         EventId = Guid.NewGuid(), MessageId = 13, ReplyToMessageId = 77,
         ReplyToMessage = new() { ChatId = chat, MessageId = 77, Text = "Unseen original", SenderId = 8 }
     });
-    Assert(fallback.ContextMessages.Single() is { Text: "Unseen original", EventId: null, ContentUnavailable: false },
+    Assert(fallback.ContextMessages.Single(c => c.MessageId == 77) is { Text: "Unseen original", EventId: null, ContentUnavailable: false },
         "Ingestion snapshot did not survive storage.");
     // Both startup and input replay must work without changing the existing database schema/data.
     await store.Initialize(ct);

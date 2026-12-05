@@ -20,6 +20,13 @@ public static class AnalysisJson
 public sealed class AnalyticsOptions : IValidatableObject
 {
     public Dictionary<string, string> ChatTeams { get; set; } = [];
+    public Dictionary<string, string> RepositoryTeams { get; set; } = [];
+    [Range(0, 100)] public int RecentMessages { get; set; } = 10;
+    [Range(0, 20)] public int TaskHistoryLimit { get; set; } = 5;
+    [Range(1, 10)] public int ReplyDepth { get; set; } = 3;
+    [Range(1000, 1000000)] public int RequestByteBudget { get; set; } = 64000;
+    [Range(0, 10)] public int MaxReanalyses { get; set; } = 2;
+    [Range(1, 1440)] public int FutureClockSkewMinutes { get; set; } = 5;
 
     public string GetTeamId(long chatId)
     {
@@ -67,7 +74,15 @@ public sealed record AnalysisReplyContext(long MessageId, Guid? EventId, long? E
 {
     public Guid[] TaskIds { get; init; } = [];
     public bool TextTruncated { get; init; }
+    public long? ReplyToMessageId { get; init; }
+    public string[] Reasons { get; init; } = ["reply"];
 }
+
+public sealed record AnalysisParticipant(long EmployeeId, string[] Names);
+public sealed record AnalysisTaskHistory(Guid TaskId, string Action, string? Description,
+    DateTimeOffset EffectiveAt, Guid[] EvidenceEventIds);
+public sealed record AnalysisExternalObject(string Reference, bool Verified, string? Kind, string? Details,
+    Guid[] TaskIds);
 
 public sealed class TrackedTask
 {
@@ -83,6 +98,7 @@ public sealed class TrackedTask
     public bool AtRisk { get; set; }
     public int Version { get; set; }
     public List<string> Blockers { get; set; } = [];
+    public List<string> ExternalReferences { get; set; } = [];
 }
 
 public sealed record AnalysisInput(Guid BatchId, string TeamId,
@@ -90,7 +106,14 @@ public sealed record AnalysisInput(Guid BatchId, string TeamId,
 {
     public string? SourceInstance { get; init; }
     public long? ChatId { get; init; }
+    public long? ThreadId { get; init; }
     public AnalysisReplyContext[] ContextMessages { get; init; } = [];
+    public int InputSchemaVersion { get; init; } = 2;
+    public int Revision { get; init; } = 1;
+    public AnalysisTaskHistory[] TaskHistory { get; init; } = [];
+    public AnalysisParticipant[] Participants { get; init; } = [];
+    public AnalysisExternalObject[] ExternalObjects { get; init; } = [];
+    public string[] Truncations { get; init; } = [];
 }
 
 public sealed record AnalysisResult
@@ -111,6 +134,8 @@ public sealed record AnalysisChange
     public string? Description { get; init; }
     public string? Status { get; init; }
     public double? EstimateDays { get; init; }
+    public string? ExternalReference { get; init; }
+    public string? AssignmentMention { get; init; }
     public required Guid[] EvidenceEventIds { get; init; }
     public required double Confidence { get; init; }
 }
@@ -120,4 +145,5 @@ public interface IMessageBatchAnalyzer
     Task<AnalysisResult> Analyze(AnalysisInput input, CancellationToken cancellationToken);
 }
 
-public sealed class AnalysisValidationException(string message) : Exception(message);
+public class AnalysisValidationException(string message) : Exception(message);
+public sealed class AnalysisConflictException(string message) : AnalysisValidationException(message);

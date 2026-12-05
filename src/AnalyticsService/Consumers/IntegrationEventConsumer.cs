@@ -8,7 +8,8 @@ public sealed class IntegrationEventConsumer<T>(ILogger<IntegrationEventConsumer
 {
     public Task Consume(ConsumeContext<T> context)
     {
-        // Edits and Git processing are outside the initial Telegram analysis scenario.
+        // Legacy type retained to derive stable durable endpoint names during upgrades.
+        // Active registrations use TelegramMessageEditedConsumer/GitContextConsumer.
         logger.LogInformation("Received {EventType} from {Source}", typeof(T).Name, context.Message.Source);
         return Task.CompletedTask;
     }

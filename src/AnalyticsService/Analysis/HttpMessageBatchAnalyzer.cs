@@ -29,7 +29,12 @@ public sealed class HttpMessageBatchAnalyzer(IHttpClientFactory clientFactory, I
 
         using var client = clientFactory.CreateClient(HttpClientName);
         using var response = await client.SendAsync(request, timeout.Token);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            var retryAfter = response.Headers.RetryAfter?.Delta
+                ?? (response.Headers.RetryAfter?.Date is { } date ? date - DateTimeOffset.UtcNow : (TimeSpan?)null);
+            throw new LlmDeliveryException(response.StatusCode, retryAfter);
+        }
 
         var completion = await response.Content.ReadFromJsonAsync<ChatCompletionResponse>(cancellationToken: timeout.Token);
         var choice = completion?.Choices?.FirstOrDefault()

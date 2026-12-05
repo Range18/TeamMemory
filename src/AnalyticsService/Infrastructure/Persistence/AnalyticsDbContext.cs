@@ -10,13 +10,16 @@ public sealed class AnalyticsDbContext(DbContextOptions<AnalyticsDbContext> opti
     public DbSet<TaskEntity> Tasks => Set<TaskEntity>();
     public DbSet<TaskChange> TaskChanges => Set<TaskChange>();
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+    public DbSet<AnalysisRevision> AnalysisRevisions => Set<AnalysisRevision>();
+    public DbSet<ExternalFact> ExternalFacts => Set<ExternalFact>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var inbox = modelBuilder.Entity<InboxEvent>();
         inbox.ToTable("inbox_events");
         inbox.HasKey(e => e.EventId);
-        inbox.HasIndex(e => new { e.SourceInstance, e.ChatId, e.MessageId }).IsUnique();
+        inbox.HasIndex(e => new { e.SourceInstance, e.ChatId, e.MessageId, e.MessageVersion, e.SourceRevision })
+            .HasDatabaseName("ix_inbox_message_revision").IsUnique();
         inbox.HasIndex(e => e.ReceivedAt).HasDatabaseName("ix_inbox_pending");
         inbox.HasIndex(e => e.BatchId).HasDatabaseName("ix_inbox_batch");
         inbox.HasOne<AnalysisBatch>().WithMany().HasForeignKey(e => e.BatchId)
@@ -27,6 +30,8 @@ public sealed class AnalyticsDbContext(DbContextOptions<AnalyticsDbContext> opti
         batches.ToTable("analysis_batches");
         batches.HasKey(e => e.Id);
         batches.Property(e => e.Status).IsConcurrencyToken();
+        batches.Property(e => e.Revision).IsConcurrencyToken();
+        batches.Property(e => e.Sequence).UseIdentityByDefaultColumn();
         batches.Property(e => e.Input).HasColumnType("jsonb");
         batches.Property(e => e.Result).HasColumnType("jsonb");
         batches.HasIndex(e => e.NextAttemptAt).HasDatabaseName("ix_batches_ready");
@@ -53,6 +58,17 @@ public sealed class AnalyticsDbContext(DbContextOptions<AnalyticsDbContext> opti
         outbox.HasKey(e => e.EventId);
         outbox.Property(e => e.Payload).HasColumnType("jsonb");
         outbox.HasIndex(e => e.CreatedAt).HasDatabaseName("ix_outbox_pending");
+
+        var revisions = modelBuilder.Entity<AnalysisRevision>();
+        revisions.ToTable("analysis_revisions");
+        revisions.HasKey(e => e.Id);
+        revisions.HasIndex(e => new { e.BatchId, e.RecordedAt });
+        revisions.Property(e => e.Input).HasColumnType("jsonb");
+        revisions.Property(e => e.Result).HasColumnType("jsonb");
+        var facts = modelBuilder.Entity<ExternalFact>();
+        facts.ToTable("external_facts");
+        facts.HasKey(e => new { e.EventId, e.Reference });
+        facts.HasIndex(e => new { e.TeamId, e.Reference });
 
         // Keep the column names used by the existing PostgreSQL schema.
         foreach (var entity in modelBuilder.Model.GetEntityTypes())

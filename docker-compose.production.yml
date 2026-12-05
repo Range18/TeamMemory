@@ -94,6 +94,12 @@ services:
       LlmApi__MaxTokens: ${LlmApi__MaxTokens:-1500}
       LlmApi__TimeoutSeconds: ${LlmApi__TimeoutSeconds:-300}
       LlmApi__UseJsonMode: ${LlmApi__UseJsonMode:-true}
+      Analytics__RecentMessages: ${Analytics__RecentMessages:-10}
+      Analytics__TaskHistoryLimit: ${Analytics__TaskHistoryLimit:-5}
+      Analytics__ReplyDepth: ${Analytics__ReplyDepth:-3}
+      Analytics__RequestByteBudget: ${Analytics__RequestByteBudget:-64000}
+      Analytics__MaxReanalyses: ${Analytics__MaxReanalyses:-2}
+      Analytics__FutureClockSkewMinutes: ${Analytics__FutureClockSkewMinutes:-5}
       Analytics__IdleSeconds: ${Analytics__IdleSeconds:-60}
       Analytics__MaxWaitSeconds: ${Analytics__MaxWaitSeconds:-300}
       Analytics__MaxMessages: ${Analytics__MaxMessages:-100}
@@ -160,6 +166,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN}
+      Telegram__SourceInstance: ${Telegram__SourceInstance:-default}
       TelegramWebhook__SecretToken: ${TELEGRAM_WEBHOOK_SECRET:?Set TELEGRAM_WEBHOOK_SECRET}
       WEBHOOK_BASE_URL: https://${APP_DOMAIN:?Set APP_DOMAIN}
     healthcheck: *web-health

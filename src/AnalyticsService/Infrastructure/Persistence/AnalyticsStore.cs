@@ -6,10 +6,12 @@ using Microsoft.Extensions.Options;
 using Npgsql;
 using Shared.Contracts.Analytics;
 using Shared.Contracts.Telegram;
+using AnalyticsService.Processing;
 
 namespace AnalyticsService.Infrastructure.Persistence;
 
-public sealed class AnalyticsStore(IDbContextFactory<AnalyticsDbContext> contextFactory, IOptions<AnalyticsOptions> options)
+public sealed partial class AnalyticsStore(IDbContextFactory<AnalyticsDbContext> contextFactory, IOptions<AnalyticsOptions> options,
+    IOptions<LlmApiOptions>? llmOptions = null, IProcessingCheckpoint? checkpoint = null)
 {
     public async Task Initialize(CancellationToken ct)
     {
@@ -17,17 +19,43 @@ public sealed class AnalyticsStore(IDbContextFactory<AnalyticsDbContext> context
         await using var initializerLock = await DatabaseSessionLock.Acquire(db, DatabaseSessionLock.Initializer, ct);
         // Existing tables keep their data and JSON format; a fresh database is created from the EF model.
         await db.Database.EnsureCreatedAsync(ct);
+        await using var upgrade = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync(SchemaUpgrade.Sql, ct);
+        await upgrade.CommitAsync(ct);
     }
 
-    public async Task Accept(TelegramMessageCreated message, CancellationToken ct)
+    public Task Accept(TelegramMessageCreated message, CancellationToken ct) => AcceptMessage(message, 0, ct);
+
+    private async Task AcceptMessage(TelegramMessageCreated message, long version, CancellationToken ct, long sourceRevision = 0)
     {
         var dto = TelegramMessageDto.FromEvent(message, options.Value.GetTeamId(message.ChatId));
         dto.Validate();
 
         await using var db = await contextFactory.CreateDbContextAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var identity = $"{dto.SourceInstance}:{dto.ChatId}:{dto.MessageId}";
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({identity},0))", ct);
+        if (await db.InboxEvents.AnyAsync(e => e.EventId == dto.EventId || (e.SourceInstance == dto.SourceInstance
+            && e.ChatId == dto.ChatId && e.MessageId == dto.MessageId && e.MessageVersion == version
+            && e.SourceRevision == sourceRevision), ct)) return;
+        var previous = await db.InboxEvents.Where(e => e.SourceInstance == dto.SourceInstance
+            && e.ChatId == dto.ChatId && e.MessageId == dto.MessageId).ToArrayAsync(ct);
+        var reason = dto.OccurredAt > DateTimeOffset.UtcNow.AddMinutes(options.Value.FutureClockSkewMinutes)
+            ? "source_clock_in_future" : null;
+        if (await (from e in db.InboxEvents join b in db.AnalysisBatches on e.BatchId equals b.Id
+            where e.TeamId == dto.TeamId && e.SourceInstance == dto.SourceInstance && e.ChatId == dto.ChatId
+                && e.ThreadId == dto.ThreadId && e.OccurredAt > dto.OccurredAt && b.Status == "applied"
+            select e.EventId).AnyAsync(ct)) reason ??= "late_message_requires_review";
+        var oldBatches = previous.Where(e => e.BatchId != null).Select(e => e.BatchId!.Value).ToArray();
+        if (version > 0 && await db.AnalysisBatches.AnyAsync(b => oldBatches.Contains(b.Id) && b.Status == "applied", ct))
+            reason ??= "edited_message_requires_review";
         db.InboxEvents.Add(new InboxEvent
         {
             EventId = dto.EventId,
+            MessageVersion = version,
+            SourceRevision = sourceRevision,
+            Superseded = previous.Any(e => e.MessageVersion > version || (e.MessageVersion == version && e.SourceRevision > sourceRevision)),
+            ReviewReason = reason,
             SourceInstance = dto.SourceInstance,
             ChatId = dto.ChatId,
             MessageId = dto.MessageId,
@@ -40,12 +68,32 @@ public sealed class AnalyticsStore(IDbContextFactory<AnalyticsDbContext> context
             CorrelationId = dto.CorrelationId,
             Payload = JsonSerializer.Serialize(message)
         });
-        try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
-        { SqlState: PostgresErrorCodes.UniqueViolation, TableName: "inbox_events" })
+        foreach (var old in previous.Where(e => e.MessageVersion < version
+            || (e.MessageVersion == version && e.SourceRevision < sourceRevision))) old.Superseded = true;
+        await db.SaveChangesAsync(ct);
+        checkpoint?.Hit("inbox_before_commit");
+        await transaction.CommitAsync(ct);
+        checkpoint?.Hit("inbox_after_commit");
+    }
+
+    public async Task AcceptEdit(TelegramMessageEdited message, CancellationToken ct)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync(ct);
+        var original = await db.InboxEvents.AsNoTracking()
+            .Where(e => e.SourceInstance == message.SourceInstance && e.ChatId == message.ChatId && e.MessageId == message.MessageId)
+            .OrderByDescending(e => e.MessageVersion).ThenByDescending(e => e.SourceRevision).FirstOrDefaultAsync(ct);
+        await AcceptMessage(new TelegramMessageCreated
         {
-            // Both EventId and the source/chat/message identity are unique, including concurrent deliveries.
-        }
+            EventId = message.EventId, Source = message.Source, SourceInstance = message.SourceInstance,
+            CorrelationId = message.CorrelationId, ChatId = message.ChatId, MessageId = message.MessageId,
+            SenderId = message.SenderId ?? original?.EmployeeId, SenderUsername = message.EditedByUsername, Text = message.NewText,
+            SenderAliases = message.SenderAliases is { Length: > 0 } ? message.SenderAliases
+                : original is null ? [] : ReplyContextBuilder.ReadEvent(original).SenderAliases ?? [],
+            ThreadId = message.ThreadId ?? original?.ThreadId,
+            ReplyToMessageId = message.ReplyToMessageId ?? (original is null ? null : ReplyContextBuilder.ReadEvent(original).ReplyToMessageId),
+            ReplyToMessage = message.ReplyToMessage,
+            OccurredAt = message.OccurredAt
+        }, Math.Max(1, message.OccurredAt.ToUnixTimeMilliseconds()), ct, message.SourceUpdateId ?? 0);
     }
 
     public async Task BuildBatches(AnalyticsDbContext db, CancellationToken ct)
@@ -55,7 +103,7 @@ public sealed class AnalyticsStore(IDbContextFactory<AnalyticsDbContext> context
         var idleBefore = now.AddSeconds(-settings.IdleSeconds);
         var waitingBefore = now.AddSeconds(-settings.MaxWaitSeconds);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var groups = await db.InboxEvents.Where(e => e.BatchId == null)
+        var groups = await db.InboxEvents.Where(e => e.BatchId == null && !e.Superseded)
             .GroupBy(e => new { e.TeamId, e.SourceInstance, e.ChatId, e.ThreadId })
             .Where(g => g.Max(e => e.ReceivedAt) <= idleBefore
                 || g.Min(e => e.ReceivedAt) <= waitingBefore || g.Count() >= settings.MaxMessages)
@@ -71,13 +119,14 @@ public sealed class AnalyticsStore(IDbContextFactory<AnalyticsDbContext> context
                 ChatId = group.ChatId,
                 ThreadId = group.ThreadId
             };
-            var messages = await db.InboxEvents.Where(e => e.BatchId == null && e.TeamId == group.TeamId
+            var messages = await db.InboxEvents.Where(e => e.BatchId == null && !e.Superseded && e.TeamId == group.TeamId
                     && e.SourceInstance == group.SourceInstance && e.ChatId == group.ChatId && e.ThreadId == group.ThreadId)
                 .OrderBy(e => e.ReceivedAt).ThenBy(e => e.EventId).Take(settings.MaxMessages).ToListAsync(ct);
             db.AnalysisBatches.Add(batch);
             foreach (var message in messages) message.BatchId = batch.Id;
         }
         await db.SaveChangesAsync(ct);
+        checkpoint?.Hit("batch_before_commit");
         await transaction.CommitAsync(ct);
         db.ChangeTracker.Clear();
     }
@@ -86,60 +135,34 @@ public sealed class AnalyticsStore(IDbContextFactory<AnalyticsDbContext> context
     {
         var now = DateTimeOffset.UtcNow;
         var batch = await db.AnalysisBatches.AsNoTracking()
-            .Where(b => b.Status == "ready" && b.NextAttemptAt <= now)
-            .OrderBy(b => b.CreatedAt).ThenBy(b => b.Id).FirstOrDefaultAsync(ct);
+            .Where(b => b.Status == "ready" && b.NextAttemptAt <= now
+                && !db.AnalysisBatches.Any(older => older.TeamId == b.TeamId && older.SourceInstance == b.SourceInstance
+                    && older.ChatId == b.ChatId && older.ThreadId == b.ThreadId
+                    && older.Status != "applied" && older.Status != "skipped"
+                    && (older.CreatedAt < b.CreatedAt || (older.CreatedAt == b.CreatedAt && older.Sequence < b.Sequence))))
+            .OrderBy(b => b.CreatedAt).ThenBy(b => b.Sequence).FirstOrDefaultAsync(ct);
         if (batch is null) return null;
         if (batch.Input is not null)
             return new(AnalysisJson.Read<AnalysisInput>(batch.Input), batch.Result, batch.Attempts);
 
-        var incoming = await db.InboxEvents.AsNoTracking().Where(e => e.BatchId == batch.Id)
-            .OrderBy(e => e.OccurredAt).ThenBy(e => e.EventId)
-            .ToArrayAsync(ct);
-        var replyIds = incoming.Select(e => ReplyContextBuilder.ReadEvent(e).ReplyToMessageId)
-            .OfType<long>().Where(id => id > 0).Distinct().Take(ReplyContextBuilder.MaxContextMessages).ToArray();
-        var originals = await db.InboxEvents.AsNoTracking().Where(e => e.TeamId == batch.TeamId
-            && e.SourceInstance == batch.SourceInstance && e.ChatId == batch.ChatId && replyIds.Contains(e.MessageId))
-            .ToArrayAsync(ct);
-        var (messages, context) = ReplyContextBuilder.Build(incoming, originals);
-
-        // History identifies the actual evidence message, not every task in its old batch.
-        var originalBatchIds = originals.Where(e => e.BatchId != null).Select(e => e.BatchId!.Value).Distinct().ToArray();
-        var history = await (from change in db.TaskChanges.AsNoTracking()
-            join task in db.Tasks.AsNoTracking() on change.TaskId equals task.Id
-            where task.TeamId == batch.TeamId && change.BatchId != null && originalBatchIds.Contains(change.BatchId.Value)
-            select new { change.TaskId, change.BatchId, change.Payload }).ToArrayAsync(ct);
-        var linkedTaskIds = new HashSet<Guid>();
-        for (var index = 0; index < context.Length; index++)
+        try
         {
-            var original = originals.SingleOrDefault(e => e.EventId == context[index].EventId);
-            if (original is null) continue;
-            var taskIds = history.Where(h => h.BatchId == original.BatchId
-                && AnalysisJson.Read<AnalysisChange>(h.Payload).EvidenceEventIds.Contains(original.EventId))
-                .Select(h => h.TaskId).Distinct().ToArray();
-            context[index] = context[index] with { TaskIds = taskIds };
-            linkedTaskIds.UnionWith(taskIds);
+            var input = await CreateInput(db, batch, ct);
+            if (input.Messages.Length == 0)
+            {
+                await FailBatch(db, batch.Id, "skipped", "All messages superseded.", ct);
+                return null;
+            }
+            var json = AnalysisJson.Write(input);
+            await db.AnalysisBatches.Where(b => b.Id == batch.Id)
+                .ExecuteUpdateAsync(update => update.SetProperty(b => b.Input, json), ct);
+            return new(input, null, batch.Attempts);
         }
-        var employees = messages.Select(m => m.EmployeeId).Distinct().ToArray();
-        var linkedIds = linkedTaskIds.ToArray();
-        var states = await db.Tasks.Where(t => t.TeamId == batch.TeamId
-                && (employees.Contains(t.EmployeeId) || linkedIds.Contains(t.Id)))
-            .Select(t => t.State).ToArrayAsync(ct);
-        if (states.Length > 20)
+        catch (AnalysisValidationException exception)
         {
-            await FailBatch(db, batch.Id, "needs_review", "More than 20 candidate tasks.", ct);
+            await FailBatch(db, batch.Id, "needs_review", exception.Message, ct);
             return null;
         }
-        var input = new AnalysisInput(batch.Id, batch.TeamId, messages,
-            states.Select(AnalysisJson.Read<TrackedTask>).ToArray())
-        {
-            SourceInstance = batch.SourceInstance,
-            ChatId = batch.ChatId,
-            ContextMessages = context
-        };
-        var json = AnalysisJson.Write(input);
-        await db.AnalysisBatches.Where(b => b.Id == batch.Id)
-            .ExecuteUpdateAsync(update => update.SetProperty(b => b.Input, json), ct);
-        return new(input, null, batch.Attempts);
     }
 
     public static Task<int> BeginAttempt(AnalyticsDbContext db, Guid id, CancellationToken ct) =>
@@ -153,11 +176,24 @@ public sealed class AnalyticsStore(IDbContextFactory<AnalyticsDbContext> context
             .ExecuteUpdateAsync(update => update.SetProperty(b => b.Result, json), ct);
     }
 
-    public static async Task Apply(AnalyticsDbContext db, AnalysisInput input, AppliedAnalysis result, CancellationToken ct)
+    public static async Task Apply(AnalyticsDbContext db, AnalysisInput input, AppliedAnalysis result, CancellationToken ct,
+        IProcessingCheckpoint? checkpoint = null)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var batch = await db.AnalysisBatches.SingleAsync(b => b.Id == input.BatchId, ct);
         if (batch.Status != "ready") return;
+        if (batch.Revision != input.Revision) throw new AnalysisConflictException("Input revision changed.");
+        var evidenceIds = input.Messages.Select(m => m.EventId)
+            .Concat(input.ContextMessages.Where(m => m.EventId != null).Select(m => m.EventId!.Value)).Distinct().ToArray();
+        var evidenceRows = await db.InboxEvents.AsNoTracking().Where(e => evidenceIds.Contains(e.EventId))
+            .OrderBy(e => e.SourceInstance).ThenBy(e => e.ChatId).ThenBy(e => e.MessageId).ToArrayAsync(ct);
+        foreach (var row in evidenceRows.DistinctBy(e => new { e.SourceInstance, e.ChatId, e.MessageId }))
+        {
+            var identity = $"{row.SourceInstance}:{row.ChatId}:{row.MessageId}";
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({identity},0))", ct);
+        }
+        if (await db.InboxEvents.AnyAsync(e => evidenceIds.Contains(e.EventId) && e.Superseded, ct))
+            throw new AnalysisConflictException("Message was edited during analysis.");
 
         foreach (var task in result.Tasks)
         {
@@ -173,6 +209,7 @@ public sealed class AnalyticsStore(IDbContextFactory<AnalyticsDbContext> context
             {
                 var entry = db.Tasks.Attach(entity);
                 entry.Property(t => t.State).IsModified = true;
+                entry.Property(t => t.EmployeeId).IsModified = true;
                 entry.Property(t => t.Version).IsModified = true;
                 entry.Property(t => t.Version).OriginalValue = original.Version;
             }
@@ -193,20 +230,22 @@ public sealed class AnalyticsStore(IDbContextFactory<AnalyticsDbContext> context
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException)
         {
-            throw new AnalysisValidationException("Task version or batch status changed since analysis.");
+            throw new AnalysisConflictException("Task version or batch status changed since analysis.");
         }
+        checkpoint?.Hit("apply_before_commit");
         await transaction.CommitAsync(ct);
+        checkpoint?.Hit("apply_after_commit");
         db.ChangeTracker.Clear();
     }
 
     public static Task<int> FailBatch(AnalyticsDbContext db, Guid id, string status, string error, CancellationToken ct) =>
-        db.AnalysisBatches.Where(b => b.Id == id)
+        db.AnalysisBatches.Where(b => b.Id == id && b.Status == "ready")
             .ExecuteUpdateAsync(update => update.SetProperty(b => b.Status, status).SetProperty(b => b.Error, error), ct);
 
     public static Task<int> RetryBatch(AnalyticsDbContext db, Guid id, int attempt, CancellationToken ct)
     {
-        var nextAttempt = DateTimeOffset.UtcNow.AddSeconds(Math.Min(300, (int)Math.Pow(2, attempt) * 5));
-        return db.AnalysisBatches.Where(b => b.Id == id).ExecuteUpdateAsync(update => update
+        var nextAttempt = DateTimeOffset.UtcNow.AddSeconds(Math.Min(300, Math.Pow(2, Math.Clamp(attempt, 0, 6)) * 5));
+        return db.AnalysisBatches.Where(b => b.Id == id && b.Status == "ready").ExecuteUpdateAsync(update => update
             .SetProperty(b => b.NextAttemptAt, nextAttempt).SetProperty(b => b.Error, "Analysis attempt failed"), ct);
     }
 
