@@ -19,6 +19,7 @@ internal static class PersistenceCompatibilityChecks
         var connection = new NpgsqlConnectionStringBuilder(template.Database.GetConnectionString()!);
         await CheckUpgrade(connection.ConnectionString);
         await CheckDashboard(connection.ConnectionString);
+        await GroupRegistrationChecks.Run(connection.ConnectionString);
     }
 
     private static async Task CheckUpgrade(string template)

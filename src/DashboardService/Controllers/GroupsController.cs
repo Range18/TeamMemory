@@ -88,7 +88,7 @@ public sealed class GroupsController : ControllerBase
     }
 
     // POST /api/groups/connect-request — ask Telegram to prepare its native chat picker.
-    // The actual group selection and chat_shared update are handled by the external Collector.
+    // Ingestion receives chat_shared and registers the group via TelegramGroupConnected.
     [HttpPost("connect-request")]
     [Produces("application/json")]
     [ProducesResponseType(typeof(ConnectGroupRequestDto), StatusCodes.Status200OK)]
