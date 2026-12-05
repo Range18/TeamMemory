@@ -1,3 +1,8 @@
+x-otel-env: &otel-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+  Telemetry__SamplingRatio: ${Telemetry__SamplingRatio:-1.0}
+
 services:
   postgres:
     image: postgres:17
@@ -36,6 +41,13 @@ services:
       retries: 10
       start_period: 20s
 
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:4317:4317"
+
   database-init:
     image: postgres:17
     depends_on:
@@ -65,6 +77,7 @@ services:
       rabbitmq:
         condition: service_healthy
     environment:
+      <<: *otel-env
       DOTNET_ENVIRONMENT: Development
       ConnectionStrings__Analytics: Host=postgres;Port=5432;Database=analytics;Username=teammemory;Password=teammemory
       RabbitMq__Host: rabbitmq
@@ -94,6 +107,7 @@ services:
     ports:
       - "127.0.0.1:5080:8080"
     environment:
+      <<: *otel-env
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=group_dashboard;Username=teammemory;Password=teammemory
       RabbitMq__Host: rabbitmq
@@ -117,6 +131,7 @@ services:
     ports:
       - "127.0.0.1:5081:8080"
     environment:
+      <<: *otel-env
       ASPNETCORE_ENVIRONMENT: Development
       RabbitMq__Host: rabbitmq
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN in .env}
