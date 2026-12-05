@@ -47,12 +47,12 @@ internal static class GroupRegistrationChecks
             Assert(await db.GroupManagers.CountAsync() == 2, "Two managers were not linked to one group.");
 
             await registrar.RegisterAsync(-100, "Old name", null, null, "connected", now.AddMinutes(-5), 9, CancellationToken.None);
-            var group = await db.Groups.SingleAsync();
+            var group = await db.Groups.AsNoTracking().SingleAsync();
             Assert(group.Title == "Team", "Stale event overwrote newer group metadata.");
             Assert(await db.GroupManagers.CountAsync() == 3, "Stale event did not link its manager.");
 
             await registrar.RegisterAsync(-100, "Renamed", "team", 12, "connected", now.AddMinutes(5), null, CancellationToken.None);
-            group = await db.Groups.SingleAsync();
+            group = await db.Groups.AsNoTracking().SingleAsync();
             Assert(group.Title == "Renamed" && group.MemberCount == 12, "Newer event did not update group metadata.");
             Console.WriteLine("PASS: one group, multiple managers, idempotent repeated events");
         }
