@@ -74,6 +74,12 @@ services:
       LlmApi__MaxTokens: ${LlmApi__MaxTokens:-1500}
       LlmApi__TimeoutSeconds: ${LlmApi__TimeoutSeconds:-300}
       LlmApi__UseJsonMode: ${LlmApi__UseJsonMode:-true}
+      Analytics__RecentMessages: ${Analytics__RecentMessages:-10}
+      Analytics__TaskHistoryLimit: ${Analytics__TaskHistoryLimit:-5}
+      Analytics__ReplyDepth: ${Analytics__ReplyDepth:-3}
+      Analytics__RequestByteBudget: ${Analytics__RequestByteBudget:-64000}
+      Analytics__MaxReanalyses: ${Analytics__MaxReanalyses:-2}
+      Analytics__FutureClockSkewMinutes: ${Analytics__FutureClockSkewMinutes:-5}
 
   dashboard:
     build:
@@ -116,6 +122,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       RabbitMq__Host: rabbitmq
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN in .env}
+      Telegram__SourceInstance: ${Telegram__SourceInstance:-default}
       WEBHOOK_BASE_URL: ${WEBHOOK_BASE_URL:-}
       TelegramWebhook__SecretToken: ${TELEGRAM_WEBHOOK_SECRET:-}
     healthcheck:

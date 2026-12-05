@@ -14,6 +14,7 @@ public sealed class AnalyticsEventInbox(AppDbContext db,
         var kind = message switch
         {
             NewTaskReported => "new_task", BlockerDetected => "blocker", TaskAtRisk => "risk",
+            TaskUpdated => "update",
             _ => throw new InvalidDataException("Unsupported analytics event.")
         };
         // Analytics publishes TeamId as a string. By default it equals the numeric
@@ -32,6 +33,8 @@ public sealed class AnalyticsEventInbox(AppDbContext db,
             throw new InvalidDataException("Invalid analytics event fields.");
 
         var occurredAt = message.OccurredAt.ToUniversalTime();
+        if (message is TaskUpdated update && (update.Version < 1 || update.Status is not ("in_progress" or "blocked" or "done")))
+            throw new InvalidDataException("Invalid task update.");
         var receivedAt = timeProvider.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""

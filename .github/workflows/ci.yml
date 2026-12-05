@@ -18,6 +18,18 @@ jobs:
     name: backend
     runs-on: ubuntu-latest
     services:
+      rabbitmq:
+        image: rabbitmq:4-management
+        env:
+          RABBITMQ_DEFAULT_USER: teammemory
+          RABBITMQ_DEFAULT_PASS: teammemory
+        ports:
+          - 5673:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
       postgres:
         image: postgres:17
         env:
@@ -51,6 +63,9 @@ jobs:
         env:
           ANALYTICS_CHECKS_CONNECTION: Host=localhost;Port=5433;Username=teammemory;Password=teammemory
         run: dotnet run -c Release --no-build --project tests/AnalyticsService.Checks/AnalyticsService.Checks.csproj
+
+      - name: RabbitMQ delivery checks
+        run: dotnet run -c Release --no-build --project tests/AnalyticsService.Checks/AnalyticsService.Checks.csproj -- --rabbit-only
 
   frontend:
     name: frontend

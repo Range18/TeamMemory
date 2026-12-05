@@ -13,7 +13,8 @@ public sealed class AnalyticsDatabaseInitializer(AnalyticsStore store) : IHosted
 }
 
 public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> contextFactory, AnalyticsStore store,
-    IMessageBatchAnalyzer analyzer, IOptions<AnalyticsOptions> options, ILogger<AnalysisWorker> logger) : BackgroundService
+    IMessageBatchAnalyzer analyzer, IOptions<AnalyticsOptions> options, ILogger<AnalysisWorker> logger,
+    IProcessingCheckpoint? checkpoint = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -41,7 +42,7 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
         }
     }
 
-    private async Task Process(AnalyticsDbContext db, PendingAnalysis batch, CancellationToken ct)
+    public async Task Process(AnalyticsDbContext db, PendingAnalysis batch, CancellationToken ct)
     {
         var id = batch.Input.BatchId;
         try
@@ -57,16 +58,33 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
             {
                 await AnalyticsStore.BeginAttempt(db, id, ct);
                 result = await analyzer.Analyze(batch.Input, ct);
+                checkpoint?.Hit("model_before_save");
                 await AnalyticsStore.SaveResult(db, id, result, ct);
+                checkpoint?.Hit("model_after_save");
             }
             var applied = TaskChangeApplier.Apply(batch.Input, result, options.Value.MinimumConfidence);
-            await AnalyticsStore.Apply(db, batch.Input, applied, ct);
-            logger.LogInformation("Applied batch {BatchId}, changes: {ChangeCount}", id, applied.Changes.Length);
+            await AnalyticsStore.Apply(db, batch.Input, applied, ct, checkpoint);
+            logger.LogInformation("Applied batch {BatchId} revision {Revision}, team {TeamId}, source {SourceInstance}, chat {ChatId}, thread {ThreadId}, attempt {Attempt}, changes {ChangeCount}, context {ContextCount}, unavailable {UnavailableCount}, truncations {Truncations}",
+                id, batch.Input.Revision, batch.Input.TeamId, batch.Input.SourceInstance, batch.Input.ChatId, batch.Input.ThreadId,
+                batch.Attempts + (batch.Result is null ? 1 : 0), applied.Changes.Length, batch.Input.ContextMessages.Length,
+                batch.Input.ContextMessages.Count(c => c.ContentUnavailable), string.Join(",", batch.Input.Truncations));
+        }
+        catch (AnalysisConflictException)
+        {
+            db.ChangeTracker.Clear();
+            await store.Reanalyse(db, id, "state_changed_during_analysis", ct);
+            logger.LogWarning("Reanalysing batch {BatchId}, revision {Revision}", id, batch.Input.Revision);
+        }
+        catch (LlmDeliveryException exception) when (exception.Permanent)
+        {
+            db.ChangeTracker.Clear();
+            await AnalyticsStore.FailBatch(db, id, "failed", "llm_configuration_or_authorization", ct);
         }
         catch (Exception exception) when (exception is AnalysisValidationException or JsonException)
         {
             db.ChangeTracker.Clear();
-            await AnalyticsStore.FailBatch(db, id, "needs_review", "Invalid or ambiguous model result.", ct);
+            await AnalyticsStore.FailBatch(db, id, "needs_review",
+                exception is JsonException ? "invalid_model_json" : exception.Message, ct);
             logger.LogWarning("Batch {BatchId} requires review", id);
         }
         catch (Exception exception) when (!ct.IsCancellationRequested)
@@ -75,7 +93,15 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
             if (batch.Attempts + 1 >= options.Value.MaxAttempts)
                 await AnalyticsStore.FailBatch(db, id, "failed", "Maximum attempts reached.", ct);
             else
+            {
                 await AnalyticsStore.RetryBatch(db, id, batch.Attempts + 1, ct);
+                if (exception is LlmDeliveryException { RetryAfter: { } delay })
+                {
+                    var next = DateTimeOffset.UtcNow.AddSeconds(Math.Clamp(delay.TotalSeconds, 1, 3600));
+                    await db.AnalysisBatches.Where(b => b.Id == id && b.NextAttemptAt < next)
+                        .ExecuteUpdateAsync(u => u.SetProperty(b => b.NextAttemptAt, next), ct);
+                }
+            }
             logger.LogWarning("Batch {BatchId} attempt failed: {ErrorType}", id, exception.GetType().Name);
         }
     }

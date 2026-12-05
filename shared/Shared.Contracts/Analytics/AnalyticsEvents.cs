@@ -13,3 +13,8 @@ public abstract record TaskAnalyticsEvent : IntegrationEventBase
 public sealed record NewTaskReported : TaskAnalyticsEvent;
 public sealed record BlockerDetected : TaskAnalyticsEvent;
 public sealed record TaskAtRisk : TaskAnalyticsEvent;
+public sealed record TaskUpdated : TaskAnalyticsEvent
+{
+    public required int Version { get; init; }
+    public required string Status { get; init; }
+}

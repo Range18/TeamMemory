@@ -25,6 +25,7 @@ public static class TaskChangeApplier
 
             if (change.Action == "create_task")
             {
+                ValidateAssignee(input, change.EmployeeId, change.AssignmentMention, evidence);
                 task = CreateTask(input.TeamId, change, evidence, effectiveAt, newTasks);
                 newTasks.Add(change.NewTaskRef!, task);
                 tasks.Add(task.Id, task);
@@ -46,7 +47,18 @@ public static class TaskChangeApplier
 
         var changedTasks = changedTaskIds.Select(id => tasks[id]).ToArray();
         foreach (var task in changedTasks)
+        {
             task.Version++;
+            if (input.Tasks.Any(t => t.Id == task.Id))
+                events.Add(new TaskUpdated
+                {
+                    Source = "analytics", CorrelationId = input.BatchId.ToString(), TeamId = input.TeamId,
+                    TaskId = task.Id, Title = task.Title, EmployeeId = task.EmployeeId, Version = task.Version,
+                    Status = task.Status, Description = UpdateDescription(appliedChanges, task.Id),
+                    EvidenceEventIds = appliedChanges.Where(c => c.Task.Id == task.Id)
+                        .SelectMany(c => c.Change.EvidenceEventIds).Distinct().ToArray()
+                });
+        }
 
         return new AppliedAnalysis(changedTasks, appliedChanges.ToArray(), events.ToArray());
     }
@@ -93,8 +105,6 @@ public static class TaskChangeApplier
             throw new AnalysisValidationException("A new task reference must be unique within the batch.");
         if (change.EmployeeId is not { } employeeId)
             throw new AnalysisValidationException("A new task must specify an employee.");
-        if (!evidence.Any(message => message.EmployeeId == employeeId))
-            throw new AnalysisValidationException("The employee must be an author of an evidence message.");
 
         return new TrackedTask
         {
@@ -139,6 +149,18 @@ public static class TaskChangeApplier
     {
         switch (change.Action)
         {
+            case "assign_employee":
+                ValidateAssignee(input, change.EmployeeId, change.AssignmentMention, FindEvidence(input, change), true);
+                task.EmployeeId = change.EmployeeId!.Value;
+                break;
+            case "link_external":
+                var reference = RequireText(change.ExternalReference);
+                if (!reference.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                    || !FindEvidence(input, change).Any(e => ExternalReferences.Extract(e.Text).Contains(reference))
+                    || !input.ExternalObjects.Any(o => o.Reference == reference))
+                    throw new AnalysisValidationException("External link is not supported by new evidence.");
+                if (!task.ExternalReferences.Contains(reference)) task.ExternalReferences.Add(reference);
+                break;
             case "record_progress":
                 RequireText(change.Description);
                 break;
@@ -215,6 +237,28 @@ public static class TaskChangeApplier
             throw new AnalysisValidationException("Text must not exceed 2000 characters.");
 
         return text;
+    }
+
+    private static void ValidateAssignee(AnalysisInput input, long? employee, string? mention,
+        AnalysisMessage[] evidence, bool requireMention = false)
+    {
+        if (employee is not > 0) throw new AnalysisValidationException("Known employee required.");
+        if (!requireMention && evidence.Any(e => e.EmployeeId == employee)) return;
+        if (string.IsNullOrWhiteSpace(mention) || mention.Length > 200)
+            throw new AnalysisValidationException("Explicit assignment mention required.");
+        var matches = input.Participants.Where(p => p.Names.Any(n => n.Equals(mention.TrimStart('@'), StringComparison.OrdinalIgnoreCase))).ToArray();
+        if (matches.Length != 1 || matches[0].EmployeeId != employee
+            || !evidence.Any(e => System.Text.RegularExpressions.Regex.IsMatch(e.Text,
+                @"(?<![\p{L}\p{N}_])@?" + System.Text.RegularExpressions.Regex.Escape(mention.TrimStart('@')) + @"(?![\p{L}\p{N}_])",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+            throw new AnalysisValidationException("Assignment mention is unknown or ambiguous.");
+    }
+
+    private static string UpdateDescription(List<AppliedChange> changes, Guid taskId)
+    {
+        var text = string.Join("; ", changes.Where(c => c.Task.Id == taskId)
+            .Select(c => c.Change.Action + ": " + (c.Change.Description ?? c.Change.Status ?? c.Change.ExternalReference ?? "updated")));
+        return text.Length <= 10000 ? text : text[..9988] + " [truncated]";
     }
 
     private static TrackedTask CopyTask(TrackedTask task) =>

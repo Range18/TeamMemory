@@ -14,21 +14,30 @@ public static class MessagingServiceCollectionExtensions
         services.AddMassTransit(registration =>
         {
             registration.AddConsumer<TelegramMessageCreatedConsumer>();
-            registration.AddConsumer<GitPushCommittedConsumer>();
-            registration.AddConsumer<IntegrationEventConsumer<TelegramMessageEdited>>();
-            registration.AddConsumer<IntegrationEventConsumer<GitPullRequestOpened>>();
-            registration.AddConsumer<IntegrationEventConsumer<GitPullRequestClosed>>();
-            registration.AddConsumer<IntegrationEventConsumer<GitPullRequestMerged>>();
-            registration.AddConsumer<IntegrationEventConsumer<GitPullRequestReviewed>>();
-            registration.AddConsumer<IntegrationEventConsumer<GitPullRequestReviewCommentAdded>>();
+            registration.AddConsumer<GitContextConsumer<GitPushCommitted>>()
+                .Endpoint(e => e.Name = DefaultEndpointNameFormatter.Instance.Consumer<GitPushCommittedConsumer>());
+            registration.AddConsumer<TelegramMessageEditedConsumer>()
+                .Endpoint(e => e.Name = DefaultEndpointNameFormatter.Instance.Consumer<IntegrationEventConsumer<TelegramMessageEdited>>());
+            registration.AddConsumer<GitContextConsumer<GitPullRequestOpened>>()
+                .Endpoint(e => e.Name = DefaultEndpointNameFormatter.Instance.Consumer<IntegrationEventConsumer<GitPullRequestOpened>>());
+            registration.AddConsumer<GitContextConsumer<GitPullRequestClosed>>()
+                .Endpoint(e => e.Name = DefaultEndpointNameFormatter.Instance.Consumer<IntegrationEventConsumer<GitPullRequestClosed>>());
+            registration.AddConsumer<GitContextConsumer<GitPullRequestMerged>>()
+                .Endpoint(e => e.Name = DefaultEndpointNameFormatter.Instance.Consumer<IntegrationEventConsumer<GitPullRequestMerged>>());
+            registration.AddConsumer<GitContextConsumer<GitPullRequestReviewed>>()
+                .Endpoint(e => e.Name = DefaultEndpointNameFormatter.Instance.Consumer<IntegrationEventConsumer<GitPullRequestReviewed>>());
+            registration.AddConsumer<GitContextConsumer<GitPullRequestReviewCommentAdded>>()
+                .Endpoint(e => e.Name = DefaultEndpointNameFormatter.Instance.Consumer<IntegrationEventConsumer<GitPullRequestReviewCommentAdded>>());
 
             registration.UsingRabbitMq((context, bus) =>
             {
                 bus.Host(
                     rabbitMq["Host"] ?? "localhost",
+                    rabbitMq.GetValue<ushort>("Port", 5672),
                     rabbitMq["VirtualHost"] ?? "/",
                     host =>
                     {
+                        host.PublisherConfirmation = true;
                         host.Username(rabbitMq["Username"] ?? "teammemory");
                         host.Password(rabbitMq["Password"] ?? "teammemory");
                     });

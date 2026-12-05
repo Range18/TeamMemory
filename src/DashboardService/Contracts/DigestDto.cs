@@ -5,7 +5,10 @@ public sealed record DigestEntryDto(Guid EventId, Guid TaskId, string EmployeeId
 
 public sealed record DigestDto(string ChatId, string GroupTitle, string Date, string TimeZone,
     string Text, DigestEntryDto[] NewTasks, DigestEntryDto[] Blockers, DigestEntryDto[] Risks,
-    int EventCount, DateTimeOffset GeneratedAtUtc);
+    int EventCount, DateTimeOffset GeneratedAtUtc)
+{
+    public DigestEntryDto[] Updates { get; init; } = [];
+}
 
 // Invalidation after database commit. The page fetches its authorized, selected date again.
 public sealed record DigestUpdatedMessage(string ChatId, string Date);

@@ -5,6 +5,7 @@ namespace AnalyticsService.Consumers;
 
 public sealed class GitPushCommittedConsumer : IConsumer<GitPushCommitted>
 {
+    // Legacy type retained for the existing durable endpoint name; GitContextConsumer handles new deliveries.
     private readonly ILogger<GitPushCommittedConsumer> _logger;
 
     public GitPushCommittedConsumer(ILogger<GitPushCommittedConsumer> logger)

@@ -15,4 +15,18 @@ builder.Services.AddHostedService<AnalysisWorker>();
 builder.Services.AddHostedService<OutboxPublisher>();
 
 var host = builder.Build();
+if (args.Contains("--queues") || args.Contains("--batch"))
+{
+    var store = host.Services.GetRequiredService<AnalyticsService.Infrastructure.Persistence.AnalyticsStore>();
+    await store.Initialize(CancellationToken.None);
+    if (args.Contains("--batch"))
+    {
+        string Arg(string name) => args[Array.IndexOf(args, name) + 1];
+        var corrected = args.Contains("--result-file")
+            ? AnalyticsService.Analysis.AnalysisJson.Read<AnalyticsService.Analysis.AnalysisResult>(await File.ReadAllTextAsync(Arg("--result-file"))) : null;
+        await store.Decide(Guid.Parse(Arg("--batch")), Arg("--action"), Arg("--reason"), corrected, CancellationToken.None);
+    }
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(await store.QueueStatus(CancellationToken.None)));
+    return;
+}
 host.Run();

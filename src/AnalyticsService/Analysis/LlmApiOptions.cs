@@ -8,6 +8,7 @@ public sealed class LlmApiOptions : IValidatableObject
     public string Endpoint { get; set; } = "http://localhost:11434/v1/chat/completions";
 
     [Required]
+    [MaxLength(256)]
     public string Model { get; set; } = "qwen2.5:7b";
 
     public string? ApiKey { get; set; }

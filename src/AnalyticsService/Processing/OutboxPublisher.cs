@@ -6,7 +6,8 @@ using Shared.Contracts.Analytics;
 
 namespace AnalyticsService.Processing;
 
-public sealed class OutboxPublisher(IDbContextFactory<AnalyticsDbContext> contextFactory, IBus bus, ILogger<OutboxPublisher> logger) : BackgroundService
+public sealed class OutboxPublisher(IDbContextFactory<AnalyticsDbContext> contextFactory, IBus bus, ILogger<OutboxPublisher> logger,
+    IProcessingCheckpoint? checkpoint = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -28,7 +29,7 @@ public sealed class OutboxPublisher(IDbContextFactory<AnalyticsDbContext> contex
         }
     }
 
-    private async Task PublishPending(AnalyticsDbContext db, CancellationToken ct)
+    public async Task PublishPending(AnalyticsDbContext db, CancellationToken ct)
     {
         var pending = await db.OutboxMessages.AsNoTracking().Where(e => e.PublishedAt == null)
             .OrderBy(e => e.CreatedAt).ThenBy(e => e.EventId).Take(100).ToListAsync(ct);
@@ -39,10 +40,12 @@ public sealed class OutboxPublisher(IDbContextFactory<AnalyticsDbContext> contex
                 nameof(NewTaskReported) => typeof(NewTaskReported),
                 nameof(BlockerDetected) => typeof(BlockerDetected),
                 nameof(TaskAtRisk) => typeof(TaskAtRisk),
+                nameof(TaskUpdated) => typeof(TaskUpdated),
                 _ => throw new InvalidOperationException("Unknown analytics event type.")
             };
             var message = (TaskAnalyticsEvent)JsonSerializer.Deserialize(item.Payload, type)!;
             await bus.Publish(message, type, context => context.MessageId = item.EventId, ct);
+            checkpoint?.Hit("outbox_after_publish");
             // Crash here may redeliver the same EventId. Subscribers must deduplicate by EventId.
             var publishedAt = DateTimeOffset.UtcNow;
             await db.OutboxMessages.Where(e => e.EventId == item.EventId)
