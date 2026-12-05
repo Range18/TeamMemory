@@ -1,10 +1,14 @@
 using AnalyticsService.Configuration;
 using AnalyticsService.Processing;
 using DotNetEnv;
+using Npgsql;
+using Shared.Observability;
 
 Env.NoClobber().TraversePath().Load(Path.Combine(AppContext.BaseDirectory, ".env"));
 
 var builder = Host.CreateApplicationBuilder(args);
+
+builder.AddTeamMemoryTracing("teammemory-analytics", tracing => tracing.AddNpgsql());
 
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
