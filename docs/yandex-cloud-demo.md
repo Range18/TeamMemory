@@ -93,6 +93,25 @@ curl.exe -X POST "https://api.telegram.org/bot$token/deleteWebhook?drop_pending_
 Затем заново установить webhook на Worker (URL и секрет — из `.env.production`).
 Сервер `fkb` для работы демо не используется.
 
+## Исходящие вызовы Bot API
+
+С VM не открывается `api.telegram.org` по адресу, который отдаёт DNS
+(`149.154.166.110`). Поэтому `docker-compose.release.yml` добавляет контейнеру
+dashboard запись `api.telegram.org → 149.154.167.220` через `extra_hosts`:
+этот адрес доступен и отвечает на Bot API, благодаря чему работает подготовка
+`request_chat`-кнопки в Mini App. Если Telegram сменит адрес, задайте новый
+в `TELEGRAM_API_IP` в `.env.production`.
+
+Проверка из контейнера:
+
+```bash
+sudo docker compose --env-file .env.production \
+  -f docker-compose.production.yml -f docker-compose.release.yml \
+  exec -T dashboard curl -4 -sS -I https://api.telegram.org/ | head -n 1
+```
+
+Ожидаемый ответ — `HTTP/2 302`.
+
 ## Логи и диагностика
 
 ```powershell
