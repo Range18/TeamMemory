@@ -25,6 +25,7 @@ if (args.Contains("--llm-api-only"))
 
 EnvironmentConfigurationChecks.Run();
 ValidationChecks.Run();
+GroupMappingChecks.Run();
 TaskChangeApplierChecks.Run();
 ReplyContextChecks.Run();
 ContextScenarioChecks.Run();
