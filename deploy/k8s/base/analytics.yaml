@@ -1,3 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: analytics
+  labels:
+    teammemory.io/stage: infrastructure
+spec:
+  selector:
+    app: analytics
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -22,6 +36,9 @@ spec:
         - name: analytics
           image: teammemory/analytics:k8s-local
           imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
           envFrom:
             - configMapRef: {name: teammemory-config}
           env:
@@ -44,6 +61,5 @@ spec:
             runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
-      # Analytics currently has no HTTP host. No fictitious HTTP/TCP/process probes:
-      # Kubernetes Ready here only means the container started. See issue #17.
-      # Deployment script additionally waits for its real RabbitMQ consumer.
+      # /metrics is an exporter, not a worker health check. Full probes remain issue #17.
+      # Deployment script additionally waits for the real RabbitMQ consumer.

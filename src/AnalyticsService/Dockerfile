@@ -15,8 +15,10 @@ RUN dotnet build src/AnalyticsService/AnalyticsService.csproj -c Release --no-re
 FROM build AS publish
 RUN dotnet publish src/AnalyticsService/AnalyticsService.csproj -c Release --no-build -o /out /p:UseAppHost=false
 
-FROM mcr.microsoft.com/dotnet/runtime:10.0-noble AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS final
 WORKDIR /app
 COPY --from=publish /out/ ./
+ENV ASPNETCORE_HTTP_PORTS=8080
+EXPOSE 8080
 USER $APP_UID
 ENTRYPOINT ["dotnet", "AnalyticsService.dll"]

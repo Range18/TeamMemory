@@ -1,6 +1,131 @@
-# Трассировка TeamMemory
+# Телеметрия TeamMemory
 
 Сервисы отправляют трейсы по OpenTelemetry в Jaeger. Нужна одна вещь — увидеть в UI весь путь запроса: от Telegram webhook до записи в Dashboard.
+
+## Prometheus и метрики
+
+Три .NET-сервиса отдают Prometheus text format на `/metrics`. Экспортёр использует `prometheus-net` 8.2.1 и отдельный registry каждого host; OpenTelemetry → Jaeger продолжает работать независимо.
+Общий scrape-config для Compose и Kubernetes: [`deploy/k8s/base/prometheus.yml`](../deploy/k8s/base/prometheus.yml).
+RabbitMQ запускается с `rabbitmq_prometheus` и отдаёт node metrics на 15692, а глубину очередей — через `/metrics/detailed?family=queue_coarse_metrics&family=queue_consumer_count`.
+Эти значения получаются из брокера, а не из числа строк в БД. [Документация RabbitMQ](https://www.rabbitmq.com/docs/prometheus#prometheus-endpoints-metricsdetailed).
+
+### Запуск и доступ
+
+```bash
+docker compose up -d --build
+docker compose exec prometheus promtool check config /etc/prometheus/prometheus.yml
+curl -fsS http://localhost:9090/api/v1/targets
+curl -fsS http://localhost:5081/metrics
+curl -fsS http://localhost:5080/metrics
+curl -fsS http://localhost:5082/metrics
+```
+
+Перед запуском заполните локальный `.env` по `.env.example`. Production не регистрирует Telegram webhook автоматически; Development-настройки Ingestion действуют как раньше.
+Prometheus UI — `http://localhost:9090`, страница `/targets`: ожидаются пять UP targets — `ingestion`, `analytics`, `dashboard`, `rabbitmq`, `rabbitmq-queues`.
+При запуске .NET через `dotnet run` адрес Analytics из launchSettings — `http://localhost:5082`; `ASPNETCORE_URLS`/`--urls` переопределяют адрес. Контейнеры слушают 8080.
+Контейнерный scrape-config предназначен для сервисов в одной Docker/Kubernetes-сети. Для .NET на хосте используйте отдельный scrape-config с доступными из контейнера host-адресами.
+
+В production Prometheus тоже привязан только к loopback. Используйте SSH tunnel:
+
+```bash
+ssh -L 9090:127.0.0.1:9090 user@vm-host
+```
+
+В Kubernetes Prometheus получает внутренние ClusterIP Services, включая новый Service Analytics. Доступ к UI:
+
+```bash
+python deploy/k8s/minikube.py deploy
+kubectl --context teammemory -n teammemory port-forward service/prometheus 9090:9090
+```
+
+Для первого развёртывания нужны build/Secret по [инструкции minikube](../deploy/k8s/README.md).
+Prometheus имеет PVC 2 GiB в minikube и отдельный named volume в Compose; хранение ограничено 7 днями и 1 GB TSDB (срабатывает более раннее ограничение). На PVC нужен запас под WAL и compaction.
+Новый файл enabled_plugins добавляется к существующему RabbitMQ при пересоздании контейнера/pod, без удаления volume.
+Prometheus, RabbitMQ 15692 и Analytics `/metrics` не маршрутизируются через публичные Caddy/nginx endpoints. Публиковать их наружу не требуется.
+
+### Метрики приложения
+
+У всех метрик есть постоянный label `service`. Prometheus добавляет `job` и `instance`.
+`method` ограничен стандартными HTTP-методами и `OTHER`, `route` — шаблоном endpoint, например `/api/groups/{chatId:long}`, либо `unmatched`. Raw path, query string, токены, chat/task/user/trace IDs в labels не включаются.
+Health endpoints и сам scrape исключены из HTTP-метрик и HTTP traces; 4xx/5xx остальных запросов учитываются.
+
+| Метрика | Тип / единица | Labels | Значение |
+| --- | --- | --- | --- |
+| `teammemory_service_info` | Gauge | — | 1, экспортёр сервиса доступен |
+| `http_requests_total` | Counter / запросы | `method`, `route`, `status_code` | Завершившиеся запросы; необработанное исключение учитывается как 500 |
+| `http_request_duration_seconds` | Histogram / секунды | `method`, `route`, `status_code` | Время обработки HTTP, с `_bucket`, `_sum`, `_count` |
+| `analytics_batch_attempts_total` | Counter / попытки | — | Попытки LLM, записанные через BeginAttempt этим процессом; replay сохранённого ответа не добавляет попытку |
+| `analytics_batch_process_total` | Counter / вызовы | `result` | `applied`, `failed`, `needs_review`, `reanalyse`, `retry`, `cancelled`, `error` |
+| `analytics_batch_duration_seconds` | Histogram / секунды | `result` | Весь Process: LLM, валидация и БД, включая неуспех |
+| `analytics_outbox_delivery_total` | Counter / доставки | `result` | `published` после publish и отметки в БД; `error` либо `cancelled`. At-least-once, не счётчик уникальных бизнес-событий |
+| `tasks_pending_total` | **Gauge** / батчи | — | Число AnalysisBatch со `status='ready'`, включая отложенные повторы и текущую обработку до смены статуса |
+| `analytics_batches` | Gauge / батчи | `status` | DB-состояния `ready`, `failed`, `needs_review`, `applied`, `skipped` |
+| `analytics_inbox_pending` | Gauge / сообщения | — | Inbox с `batch_id IS NULL` и `superseded=false` |
+| `analytics_outbox_pending` | Gauge / события | — | Outbox с `published_at IS NULL` |
+| `analytics_backlog_collect_success` | Gauge | — | 1 при последнем успешном снимке БД; 0 до первого успеха или после ошибки |
+| `analytics_backlog_last_success_timestamp_seconds` | Gauge / Unix seconds | — | Время последнего успешного снимка; 0 до первого |
+
+`tasks_pending_total` сохраняет имя из регламента, но **не является Counter**, несмотря на суффикс `_total`: значение растёт и уменьшается. Здесь task/job означает задание анализа (батч), не число бизнес-задач в `tasks`, сообщений inbox или сообщений RabbitMQ. Для него не применяйте `rate()`/`increase()`.
+`result` описывает путь завершения вызова; например, `reanalyse` — запрос повторного анализа, который при исчерпании лимита может сохранить `needs_review`. Фактическое DB-состояние отражается отдельной gauge.
+Counter сбрасывается при рестарте процесса; gauges перечитываются из БД и отражают persisted state. При нескольких Analytics pod с одной БД не суммируйте одинаковые backlog snapshots — используйте `max`.
+
+Снимок обновляется BackgroundService вне scrape-запроса, с согласованным RepeatableRead и timeout. Scrape не делает SQL-запросов.
+До первого успешного снимка backlog gauges имеют `NaN`. После ошибки остаётся последнее известное значение, collect_success становится 0; timestamp позволяет обнаружить устаревшие данные.
+Поэтому `up=1` означает доступность экспортёра, а не работоспособность БД или Worker. Полноценные health/readiness Worker остаются отдельной задачей #17; `/metrics` не используется как их подмена.
+
+| Env | По умолчанию | Назначение |
+| --- | --- | --- |
+| `PROMETHEUS_PORT` | `9090` | Loopback-порт UI в Compose |
+| `Metrics__RefreshSeconds` | `15`, диапазон 1–300 | Интервал снимка backlog Analytics |
+| `Metrics__QueryTimeoutSeconds` | `5`, диапазон 1–30 | Общий timeout одного SQL-снимка |
+| `ASPNETCORE_URLS` | Контейнер: `http://0.0.0.0:8080` | HTTP listener, в том числе Analytics |
+
+Prometheus scrape interval — 15 секунд, timeout — 5 секунд в общем YAML. Для иной частоты измените этот файл; это не env-подстановка внутри Prometheus.
+
+### Примеры PromQL
+
+```promql
+# HTTP requests/sec и доля server errors
+sum by (service) (rate(http_requests_total[5m]))
+sum(rate(http_requests_total{status_code=~"5.."}[5m]))
+  / clamp_min(sum(rate(http_requests_total[5m])), 0.000001)
+
+# p95 HTTP и анализа, секунды
+histogram_quantile(0.95, sum by (le, service) (rate(http_request_duration_seconds_bucket[5m])))
+histogram_quantile(0.95, sum by (le, result) (rate(analytics_batch_duration_seconds_bucket[5m])))
+
+# Pending jobs и проверка актуальности DB snapshot
+max(tasks_pending_total{job="analytics"})
+min(analytics_backlog_collect_success{job="analytics"})
+time() - min(analytics_backlog_last_success_timestamp_seconds{job="analytics"})
+
+# Ошибки, review и outbox
+sum by (result) (rate(analytics_batch_process_total{result=~"failed|needs_review|retry|error"}[5m]))
+max(analytics_batches{status="needs_review"})
+max(analytics_outbox_pending)
+
+# Фактическая длина каждой RabbitMQ-очереди, включая ready и unacked
+max by (vhost, queue) (rabbitmq_detailed_queue_messages)
+max by (vhost, queue) (rabbitmq_detailed_queue_messages_ready)
+```
+
+Queue labels обозначают реальные ресурсы брокера; сообщения/их ID не становятся labels. Документированный [detailed endpoint](https://www.rabbitmq.com/docs/prometheus#prometheus-endpoints-metricsdetailed) возвращает префикс `rabbitmq_detailed_`.
+
+### Проверки метрик
+
+В существующий `AnalyticsService.Checks` добавлены проверки HTTP и DB/Worker. Отдельных новых jobs в CI нет.
+
+```bash
+dotnet build TeamMemory.sln -c Release
+dotnet tests/AnalyticsService.Checks/bin/Release/net10.0/AnalyticsService.Checks.dll --metrics-only
+docker compose -p teammemory-metrics-checks -f tests/AnalyticsService.Checks/docker-compose.yml up -d --wait
+dotnet tests/AnalyticsService.Checks/bin/Release/net10.0/AnalyticsService.Checks.dll --metrics-db-only
+```
+
+HTTP-проверка запускает временный loopback Kestrel без DB/MQ/LLM, проверяет 200/400/401/500, длительность, объединение route IDs и отсутствие токенов в labels.
+DB-проверка создаёт/удаляет только собственную БД `analytics_metrics_checks_<guid>`, сопоставляет gauges с SQL и проверяет реальные вызовы Worker с подменным анализатором. Настройки тестовой БД — `ANALYTICS_CHECKS_CONNECTION`, как у остальных проверок. Рабочий `.env` не читается.
+При Windows Application Control используйте Linux-контейнер и mount только собранного каталога checks, как описано в [README проверок](../tests/AnalyticsService.Checks/README.md).
+Фактические результаты реализации находятся в [metrics-validation.md](metrics-validation.md).
 
 ## Быстрый запуск
 

@@ -141,7 +141,7 @@ def wait_consumers(args):
 def deploy(args):
     assert_mode(args)
     apply_stage(args, "infrastructure")
-    for resource in ("statefulset/postgres", "statefulset/rabbitmq", "deployment/jaeger"):
+    for resource in ("statefulset/postgres", "statefulset/rabbitmq", "deployment/jaeger", "deployment/prometheus"):
         rollout(args, resource)
     if args.demo:
         rollout(args, "deployment/mock-llm")
