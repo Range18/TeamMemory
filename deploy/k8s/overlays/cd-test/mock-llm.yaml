@@ -28,31 +28,53 @@ data:
             else:
                 self.send_json(404, {"error": "not found"})
 
+        def read_body(self):
+            if (self.headers.get("Transfer-Encoding") or "").lower() == "chunked":
+                chunks = []
+                while True:
+                    size = int(self.rfile.readline().strip(), 16)
+                    if size == 0:
+                        self.rfile.read(2)
+                        break
+                    chunks.append(self.rfile.read(size))
+                    self.rfile.read(2)
+                return b"".join(chunks)
+            return self.rfile.read(int(self.headers.get("Content-Length", "0")))
+
         def do_POST(self):
             if self.path != "/chat/completions":
                 self.send_json(404, {"error": "not found"})
                 return
             try:
-                length = int(self.headers.get("Content-Length", "0"))
-                request = json.loads(self.rfile.read(length))
-                messages = request.get("messages", [])
+                raw = self.read_body()
+                print("mock-llm body bytes: " + str(len(raw)), flush=True)
+                request = json.loads(raw)
+                print("mock-llm request keys: " + ",".join(sorted(request)), flush=True)
+                messages = request.get("messages") or request.get("Messages") or []
                 user_content = next(
-                    (item.get("content") for item in messages if item.get("role") == "user"),
+                    (
+                        item.get("content") or item.get("Content")
+                        for item in messages
+                        if (item.get("role") or item.get("Role")) == "user"
+                    ),
                     None,
                 )
                 analysis = json.loads(user_content)
+                print("mock-llm analysis keys: " + ",".join(sorted(analysis)), flush=True)
                 source = analysis["messages"][0]
-                text = str(source.get("text") or "Smoke task").strip()
+                text = str(source.get("text") or source.get("Text") or "Smoke task").strip()
                 title = text[:200] or "Smoke task"
+                event_id = source.get("event_id") or source.get("EventId")
+                employee_id = source.get("employee_id") or source.get("EmployeeId")
                 result = {
                     "schema_version": 1,
                     "changes": [{
                         "change_ref": "smoke-1",
                         "action": "create_task",
                         "new_task_ref": "smoke-new",
-                        "employee_id": source["employee_id"],
+                        "employee_id": employee_id,
                         "title": title,
-                        "evidence_event_ids": [source["event_id"]],
+                        "evidence_event_ids": [event_id],
                         "confidence": 1.0,
                     }],
                     "ambiguities": [],
@@ -71,6 +93,7 @@ data:
                 })
             except Exception as error:
                 # Never echo the prompt: it contains private message text.
+                print("mock-llm error: " + type(error).__name__, flush=True)
                 self.send_json(400, {"error": "invalid analysis input", "detail": type(error).__name__})
 
 
