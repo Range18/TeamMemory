@@ -28,13 +28,27 @@ data:
             else:
                 self.send_json(404, {"error": "not found"})
 
+        def read_body(self):
+            if (self.headers.get("Transfer-Encoding") or "").lower() == "chunked":
+                chunks = []
+                while True:
+                    size = int(self.rfile.readline().strip(), 16)
+                    if size == 0:
+                        self.rfile.read(2)
+                        break
+                    chunks.append(self.rfile.read(size))
+                    self.rfile.read(2)
+                return b"".join(chunks)
+            return self.rfile.read(int(self.headers.get("Content-Length", "0")))
+
         def do_POST(self):
             if self.path != "/chat/completions":
                 self.send_json(404, {"error": "not found"})
                 return
             try:
-                length = int(self.headers.get("Content-Length", "0"))
-                request = json.loads(self.rfile.read(length))
+                raw = self.read_body()
+                print("mock-llm body bytes: " + str(len(raw)), flush=True)
+                request = json.loads(raw)
                 print("mock-llm request keys: " + ",".join(sorted(request)), flush=True)
                 messages = request.get("messages") or request.get("Messages") or []
                 user_content = next(
