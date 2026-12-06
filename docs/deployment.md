@@ -188,6 +188,9 @@ cd frontend && npm ci && npm run lint && npm run build
 | CI: build, `--analysis-only`, PostgreSQL, RabbitMQ, frontend, docker | 2026-12-06, `aa1dcc1` | [CI run 47696590829](https://github.com/Range18/TeamMemory/actions/runs/47696590829) | success |
 | CI: форматирование, анализаторы, lint, тесты и docker | 2026-12-07, `2123d02` | [CI run 47711268324](https://github.com/Range18/TeamMemory/actions/runs/47711268324) | success: `quality`, `backend`, `frontend`, `docker`, `ci-ok` |
 | Release: GHCR build/push + SSH Compose deploy | 2026-12-06, `2ee4198` (v0.3.0) | [Release run 47632522000](https://github.com/Range18/TeamMemory/actions/runs/47632522000) | historical; заменено k3s CD в #24 |
+| Release gate + k3d smoke + rollback | 2026-12-07, `c1a7125` (v0.4.0) | [Release run 47715392030](https://github.com/Range18/TeamMemory/actions/runs/47715392030) | success: `verify-ci`, 4 builds, `deploy-k8s-test`; production job skipped, branch protection `UNVERIFIED` |
+| Release gate + k3d smoke + rollback (fix) | 2026-12-07, `445aa7b` (v0.4.1) | [Release run 47716706350](https://github.com/Range18/TeamMemory/actions/runs/47716706350) | success: `verify-ci`, 4 builds, `deploy-k8s-test`; production job skipped |
+| Production k3s deploy (manual, digest-pinned) | 2026-12-07, v0.4.1 | `deploy/k8s/release.py deploy --mode production --pin digest` | PASS: все pod/rollout ready, consumers attached, `/health` 200, `/` 200, `/api/auth/me` 401, webhook 401 |
 | Метрики, HTTP/DB/Worker и живая связка сервисов | 2026-12-07, база `10b3659` | [metrics-validation.md](metrics-validation.md) | PASS в отдельном тестовом окружении |
 
 Историческая запись предыдущих этапов (не подтверждена в текущей ревизии):
@@ -196,11 +199,12 @@ cd frontend && npm ci && npm run lint && npm run build
 `docker compose config`; сборка четырёх Docker-образов; локальный smoke Dashboard
 (`/health`, Development-вход, список групп, дайджест, приём `NewTaskReported`).
 
-В этой задаче не проверялись: реальный Telegram webhook, вызов внешнего LLM,
-Caddy/ACME на публичном домене, восстановление backup, live rollout в k3s,
-полная цепочка после публичного cloud deploy и фактическое состояние branch protection.
-E3 подтверждает только успешный health-check Dashboard после предыдущего релиза.
-Новый K8s/CD-прогон нужно добавить отдельной строкой после фактического Release run.
+В этой задаче проверены: release gate, сборка и пуш digest-образов, k3d smoke
+и rollback-check, live rollout в k3s, Caddy/ACME на публичном домене, `/health`
+и маршрут webhook. Не проверялись: регистрация реального Telegram webhook после
+переезда, вызов реального LLM, восстановление backup и фактическое состояние
+branch protection. Self-hosted runner для автоматического production job ещё
+не зарегистрирован, поэтому production deploy выполнен вручную из digest-образов.
 
 Production Compose-файлы и SSH-скрипты удалены. `docker-compose.yml` — только
 локальный сценарий.
