@@ -182,10 +182,11 @@ MassTransit повторно подключается к RabbitMQ; consumers у�
 
 В репозитории два workflow:
 
-- `.github/workflows/ci.yml` — на каждый pull request и push в `main`: сборка solution,
-  `--analysis-only` проверки, интеграционные проверки с PostgreSQL, сборка frontend и
-  проверочная сборка четырёх Docker-образов без публикации. Агрегирующая job `ci-ok`
-  предназначена для использования как обязательная проверка в branch protection.
+- `.github/workflows/ci.yml` — на каждый pull request и push в `main`: сборка solution
+  с анализаторами .NET, проверка форматирования C#, `--analysis-only` проверки,
+  интеграционные проверки с PostgreSQL, lint и сборка frontend, а также проверочная
+  сборка четырёх Docker-образов без публикации. Агрегирующая job `ci-ok` предназначена
+  для использования как обязательная проверка в branch protection.
 - `.github/workflows/release.yml` — на публикацию GitHub Release и вручную через
   `workflow_dispatch`: собирает четыре образа, публикует их в GHCR с тегом релиза,
   затем по SSH обновляет VM и проверяет `/health`.
@@ -351,11 +352,13 @@ docker compose --env-file .env.example -f docker-compose.yml up -d postgres rabb
 Проверки на машине с .NET SDK 10 и Docker:
 
 ```bash
+dotnet format TeamMemory.sln --verify-no-changes
 dotnet build TeamMemory.sln
 dotnet run --project tests/AnalyticsService.Checks -- --analysis-only
 dotnet run --project tests/AnalyticsService.Checks -- --llm-api-only
 docker compose -f tests/AnalyticsService.Checks/docker-compose.yml up -d postgres
 dotnet run --project tests/AnalyticsService.Checks
+cd frontend && npm ci && npm run lint && npm run build
 ```
 
 Интеграционные проверки создают отдельную временную БД; подробности находятся
