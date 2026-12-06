@@ -145,12 +145,4 @@ Minikube hostPath storage предназначено для одного лок�
 
 ```text
 kubectl kustomize deploy/k8s/base
-kubectl kustomize deploy/k8s/demo
-python -m pip install -r deploy/k8s/tests/requirements.txt
-python -m unittest discover -s deploy/k8s/tests -v
-python deploy/k8s/tests/validate.py --schema-dir .local/k8s-schemas --download
 ```
-
-Последняя команда скачивает только публичные strict JSON schemas Kubernetes v1.35 и проверяет каждый отрендеренный ресурс; после первого запуска можно убрать `--download` для offline-проверки.
-CI выполняет render/contracts/schema checks без запуска кластера. Это не доказательство успешного rollout или доставки события.
-Фактические результаты текущей реализации и ограничения окружения записаны в [VALIDATION.md](VALIDATION.md).
