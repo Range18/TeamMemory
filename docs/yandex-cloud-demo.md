@@ -99,6 +99,16 @@ sudo install -o gh-runner -g gh-runner -m 600 \
 Затем kubeconfig нужно положить в GitHub Secret `K8S_KUBECONFIG` (содержимое
 файла, не путь). Workflow пишет его во временный файл и удаляет после job.
 
+После регистрации runner’а включить production job:
+
+```text
+Settings -> Secrets and variables -> Actions -> Variables
+K8S_PRODUCTION_ENABLED = true
+```
+
+Пока переменная не включена, release проверяет образы в k3d, но production job
+пропускается.
+
 ## 4. Секреты
 
 Скопировать шаблон вне Git:

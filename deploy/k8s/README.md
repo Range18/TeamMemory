@@ -65,8 +65,13 @@ python deploy/k8s/release.py secrets --mode production --file .local/k8s.env
    - Secret `GHCR_TOKEN` — read:packages, если GHCR приватный;
    - Secret `BRANCH_PROTECTION_TOKEN` — admin read, если нужно подтвердить
      branch protection;
+   - Variable `K8S_PRODUCTION_ENABLED=true` — включает production job;
    - Environment `production` с required reviewers.
 7. Запустить Release с тегом `vX.Y.Z`.
+
+Пока runner не зарегистрирован, `K8S_PRODUCTION_ENABLED` остаётся `false`:
+release собирает и проверяет образы, но production job пропускается. Это лучше,
+чем запускать job, который гарантированно упадёт без runner’а.
 
 ## Как проходит Release
 

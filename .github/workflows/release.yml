@@ -176,6 +176,7 @@ jobs:
   deploy-k8s-production:
     name: deploy-k8s-production (Yandex Cloud k3s)
     needs: [verify-ci, build, deploy-k8s-test]
+    if: vars.K8S_PRODUCTION_ENABLED == 'true'
     runs-on: [self-hosted, linux, x64, teammemory-k8s]
     environment: production
     steps:
