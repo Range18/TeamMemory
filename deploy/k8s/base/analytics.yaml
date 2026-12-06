@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: analytics
+  labels:
+    teammemory.io/stage: consumers
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: analytics
+  template:
+    metadata:
+      labels:
+        app: analytics
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: analytics
+          image: teammemory/analytics:k8s-local
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: {name: teammemory-config}
+          env:
+            - name: ConnectionStrings__Analytics
+              valueFrom:
+                secretKeyRef: {name: teammemory-secrets, key: ConnectionStrings__Analytics}
+            - name: RabbitMq__Username
+              valueFrom:
+                secretKeyRef: {name: teammemory-secrets, key: RABBITMQ_DEFAULT_USER}
+            - name: RabbitMq__Password
+              valueFrom:
+                secretKeyRef: {name: teammemory-secrets, key: RABBITMQ_DEFAULT_PASS}
+            - name: LlmApi__ApiKey
+              valueFrom:
+                secretKeyRef: {name: teammemory-secrets, key: LlmApi__ApiKey}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+      # Analytics currently has no HTTP host. No fictitious HTTP/TCP/process probes:
+      # Kubernetes Ready here only means the container started. See issue #17.
+      # Deployment script additionally waits for its real RabbitMQ consumer.
