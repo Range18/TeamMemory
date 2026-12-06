@@ -49,6 +49,7 @@ data:
                     "changes": [{
                         "change_ref": "smoke-1",
                         "action": "create_task",
+                        "new_task_ref": "smoke-new",
                         "employee_id": source["employee_id"],
                         "title": title,
                         "evidence_event_ids": [source["event_id"]],

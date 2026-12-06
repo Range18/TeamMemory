@@ -34,12 +34,15 @@ Production-контур — **k3s на Yandex Cloud VM**. Minikube в проек
 ## Секреты
 
 Production-секрет создаётся **один раз вручную** из
-[`secret.env.example`](secret.env.example) и не пересоздаётся workflow’ом:
+[`secret.env.example`](secret.env.example) и не пересоздаётся workflow’ом.
+Скрипт сам раскладывает env-поля в ключи, которые ждут поды:
 
 ```bash
-kubectl --context <context> -n teammemory create secret generic teammemory-secrets \
-  --from-env-file=.local/k8s.env
+python deploy/k8s/release.py secrets --mode production --file .local/k8s.env
 ```
+
+Повторный запуск не меняет существующий Secret. Для осознанной ротации есть
+`--replace`.
 
 Для GHCR нужен `ghcr-pull` Secret, если packages приватные. Workflow обновляет
 его только при наличии GitHub Secret `GHCR_TOKEN`; иначе Secret должен уже
@@ -53,8 +56,7 @@ kubectl --context <context> -n teammemory create secret generic teammemory-secre
 3. Убедиться, что local-path storage class доступен: `kubectl get storageclass`.
 4. Создать namespace и Secret:
    ```bash
-   kubectl apply -f deploy/k8s/overlays/production/namespace.yaml
-   kubectl -n teammemory create secret generic teammemory-secrets --from-env-file=.local/k8s.env
+   python deploy/k8s/release.py secrets --mode production --file .local/k8s.env
    ```
 5. Зарегистрировать self-hosted GitHub runner с меткой `teammemory-k8s`.
    Kubeconfig положить в GitHub Secret `K8S_KUBECONFIG`, а не в репозиторий.

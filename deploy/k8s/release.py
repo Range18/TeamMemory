@@ -106,6 +106,74 @@ def connection_string(database: str, user: str, password: str) -> str:
     )
 
 
+def read_env(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        key, separator, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        if not separator or not re.fullmatch(r"[A-Z_]+", key) or key in values:
+            raise DeploymentError("Invalid or duplicate environment assignment in secret file.")
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        values[key] = value
+    return values
+
+
+def production_secret(namespace: str, values: dict[str, str]) -> dict:
+    required = (
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "RABBITMQ_DEFAULT_USER",
+        "RABBITMQ_DEFAULT_PASS",
+        "RABBITMQ_ERLANG_COOKIE",
+        "TELEGRAM_BOT_TOKEN",
+        "TELEGRAM_WEBHOOK_SECRET",
+        "ACME_EMAIL",
+    )
+    if any(not values.get(key) for key in required):
+        raise DeploymentError("Required secret fields are missing; see deploy/k8s/secret.env.example")
+    if any("\x00" in value or "\n" in value or "\r" in value for value in values.values()):
+        raise DeploymentError("Secret values must be single-line strings")
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", values["POSTGRES_USER"]):
+        raise DeploymentError("POSTGRES_USER must be a simple lowercase identifier")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", values["TELEGRAM_WEBHOOK_SECRET"]):
+        raise DeploymentError("Invalid webhook secret format")
+    if not re.fullmatch(r"\d+:[A-Za-z0-9_-]+", values["TELEGRAM_BOT_TOKEN"]):
+        raise DeploymentError("Invalid Telegram bot token format")
+    if values["RABBITMQ_DEFAULT_USER"] == "guest" or len(values["RABBITMQ_ERLANG_COOKIE"]) < 32:
+        raise DeploymentError("Use a non-guest RabbitMQ user and a cookie of at least 32 characters")
+    data = {
+        "POSTGRES_USER": values["POSTGRES_USER"],
+        "POSTGRES_PASSWORD": values["POSTGRES_PASSWORD"],
+        "RABBITMQ_DEFAULT_USER": values["RABBITMQ_DEFAULT_USER"],
+        "RABBITMQ_DEFAULT_PASS": values["RABBITMQ_DEFAULT_PASS"],
+        "RABBITMQ_ERLANG_COOKIE": values["RABBITMQ_ERLANG_COOKIE"],
+        "TELEGRAM_BOT_TOKEN": values["TELEGRAM_BOT_TOKEN"],
+        "TelegramWebhook__SecretToken": values["TELEGRAM_WEBHOOK_SECRET"],
+        "LlmApi__ApiKey": values.get("LLM_API_KEY", ""),
+        "ACME_EMAIL": values["ACME_EMAIL"],
+        "ConnectionStrings__Analytics": connection_string(
+            "analytics", values["POSTGRES_USER"], values["POSTGRES_PASSWORD"]
+        ),
+        "ConnectionStrings__Postgres": connection_string(
+            "group_dashboard", values["POSTGRES_USER"], values["POSTGRES_PASSWORD"]
+        ),
+    }
+    return {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": {
+            "name": "teammemory-secrets",
+            "namespace": namespace,
+            "labels": {"app.kubernetes.io/part-of": "teammemory"},
+        },
+        "type": "Opaque",
+        "stringData": data,
+    }
+
+
 def demo_secret(namespace: str) -> dict:
     user = "teammemory"
     password = secrets.token_urlsafe(32)
@@ -524,10 +592,19 @@ def secrets_command(args) -> None:
         return
     if args.mode == "cd-test":
         create_demo_secret(args)
-    else:
-        if not secret_exists(args, "teammemory-secrets"):
-            raise DeploymentError("Production Secret teammemory-secrets is missing.")
-        print("Production Secret teammemory-secrets exists; it was not modified.")
+        return
+    if args.file:
+        if secret_exists(args, "teammemory-secrets") and not args.replace:
+            raise DeploymentError(
+                "Production Secret teammemory-secrets already exists; use --replace only for a deliberate rotation."
+            )
+        resource = production_secret(args.namespace, read_env(Path(args.file)))
+        kube(args, "apply", "-f", "-", input_text=json.dumps(resource), sensitive=True)
+        print("Production Secret teammemory-secrets applied; values were not printed.")
+        return
+    if not secret_exists(args, "teammemory-secrets"):
+        raise DeploymentError("Production Secret teammemory-secrets is missing; pass --file.")
+    print("Production Secret teammemory-secrets exists; it was not modified.")
 
 
 def add_common(parser: argparse.ArgumentParser) -> None:
@@ -580,6 +657,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(secrets_parser)
     secrets_parser.add_argument("--mode", choices=MODES, required=True)
     secrets_parser.add_argument("--pull-only", action="store_true")
+    secrets_parser.add_argument("--file", help="Env file used to create the production Secret")
+    secrets_parser.add_argument("--replace", action="store_true", help="Replace an existing production Secret")
     secrets_parser.add_argument("--ghcr-token", default="")
     secrets_parser.add_argument("--ghcr-username", default="github-actions")
 

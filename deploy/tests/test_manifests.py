@@ -77,6 +77,25 @@ class ManifestTests(unittest.TestCase):
                 "digest",
             )
 
+    def test_production_secret_maps_env_file_keys(self):
+        values = {
+            "POSTGRES_USER": "teammemory",
+            "POSTGRES_PASSWORD": "postgres-password",
+            "RABBITMQ_DEFAULT_USER": "teammemory",
+            "RABBITMQ_DEFAULT_PASS": "rabbit-password",
+            "RABBITMQ_ERLANG_COOKIE": "c" * 64,
+            "TELEGRAM_BOT_TOKEN": "123456789:" + "a" * 32,
+            "TELEGRAM_WEBHOOK_SECRET": "webhook-secret",
+            "LLM_API_KEY": "llm-key",
+            "ACME_EMAIL": "ops@example.com",
+        }
+        resource = release.production_secret("teammemory", values)
+        data = resource["stringData"]
+        self.assertEqual(data["TelegramWebhook__SecretToken"], "webhook-secret")
+        self.assertEqual(data["LlmApi__ApiKey"], "llm-key")
+        self.assertIn("Database=analytics", data["ConnectionStrings__Analytics"])
+        self.assertIn("Database=group_dashboard", data["ConnectionStrings__Postgres"])
+
 
 if __name__ == "__main__":
     unittest.main()
