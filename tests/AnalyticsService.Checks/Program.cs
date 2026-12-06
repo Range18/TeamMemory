@@ -23,6 +23,18 @@ if (args.Contains("--llm-api-only"))
     return;
 }
 
+if (args.Contains("--metrics-only"))
+{
+    await MetricsChecks.RunHttp();
+    return;
+}
+
+if (args.Contains("--metrics-db-only"))
+{
+    await MetricsChecks.RunDatabaseStandalone();
+    return;
+}
+
 EnvironmentConfigurationChecks.Run();
 ValidationChecks.Run();
 GroupMappingChecks.Run();
@@ -31,6 +43,7 @@ ReplyContextChecks.Run();
 ContextScenarioChecks.Run();
 await TelegramDeliveryChecks.Run();
 await LlmApiChecks.Run();
+await MetricsChecks.RunHttp();
 if (args.Contains("--analysis-only")) return;
 
 // Only create/drop a uniquely named test database; never modify the supplied database.
@@ -69,6 +82,7 @@ try
     await PersistenceCompatibilityChecks.Run(factory);
     await RecoveryAndGitChecks.Run(factory);
     await TraceContextChecks.Run(factory);
+    await MetricsChecks.RunDatabase(factory);
     Console.WriteLine("All PostgreSQL ORM checks passed.");
 }
 finally

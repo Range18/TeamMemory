@@ -16,7 +16,7 @@ public sealed class AnalyticsDatabaseInitializer(AnalyticsStore store) : IHosted
 
 public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> contextFactory, AnalyticsStore store,
     IMessageBatchAnalyzer analyzer, IOptions<AnalyticsOptions> options, ILogger<AnalysisWorker> logger,
-    IProcessingCheckpoint? checkpoint = null) : BackgroundService
+    IProcessingCheckpoint? checkpoint = null, AnalyticsMetrics? metrics = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -47,6 +47,8 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
     public async Task Process(AnalyticsDbContext db, PendingAnalysis batch, CancellationToken ct)
     {
         var id = batch.Input.BatchId;
+        var started = Stopwatch.GetTimestamp();
+        var outcome = "error";
         using var activity = TeamMemoryTelemetry.StartActivity("analytics.batch.process", ActivityKind.Internal, batch.TraceParent);
         activity?.SetTag("analytics.batch.id", id);
         activity?.SetTag("analytics.batch.revision", batch.Input.Revision);
@@ -60,6 +62,7 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
             if (batch.Result is null && batch.Attempts >= options.Value.MaxAttempts)
             {
                 await AnalyticsStore.FailBatch(db, id, "failed", "Maximum attempts reached.", ct);
+                outcome = "failed";
                 return;
             }
             AnalysisResult result;
@@ -67,6 +70,7 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
             else
             {
                 await AnalyticsStore.BeginAttempt(db, id, ct);
+                metrics?.BeginAttempt();
                 result = await analyzer.Analyze(batch.Input, ct);
                 checkpoint?.Hit("model_before_save");
                 await AnalyticsStore.SaveResult(db, id, result, ct);
@@ -74,6 +78,7 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
             }
             var applied = TaskChangeApplier.Apply(batch.Input, result, options.Value.MinimumConfidence);
             await AnalyticsStore.Apply(db, batch.Input, applied, ct, checkpoint);
+            outcome = "applied";
             logger.LogInformation("Applied batch {BatchId} revision {Revision}, team {TeamId}, source {SourceInstance}, chat {ChatId}, thread {ThreadId}, attempt {Attempt}, changes {ChangeCount}, context {ContextCount}, unavailable {UnavailableCount}, truncations {Truncations}",
                 id, batch.Input.Revision, batch.Input.TeamId, batch.Input.SourceInstance, batch.Input.ChatId, batch.Input.ThreadId,
                 batch.Attempts + (batch.Result is null ? 1 : 0), applied.Changes.Length, batch.Input.ContextMessages.Length,
@@ -85,6 +90,7 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
         {
             db.ChangeTracker.Clear();
             await store.Reanalyse(db, id, "state_changed_during_analysis", ct);
+            outcome = "reanalyse";
             activity?.SetTag("analytics.batch.status", "reanalyse");
             logger.LogWarning("Reanalysing batch {BatchId}, revision {Revision}", id, batch.Input.Revision);
         }
@@ -92,6 +98,7 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
         {
             db.ChangeTracker.Clear();
             await AnalyticsStore.FailBatch(db, id, "failed", "llm_configuration_or_authorization", ct);
+            outcome = "failed";
             activity?.SetTag("analytics.batch.status", "failed");
             activity?.SetTag("analytics.batch.error_type", exception.GetType().Name);
             activity?.SetStatus(ActivityStatusCode.Error, "llm_configuration_or_authorization");
@@ -101,10 +108,16 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
             db.ChangeTracker.Clear();
             await AnalyticsStore.FailBatch(db, id, "needs_review",
                 exception is JsonException ? "invalid_model_json" : exception.Message, ct);
+            outcome = "needs_review";
             activity?.SetTag("analytics.batch.status", "needs_review");
             activity?.SetTag("analytics.batch.error_type", exception.GetType().Name);
             activity?.SetStatus(ActivityStatusCode.Error, exception.GetType().Name);
             logger.LogWarning("Batch {BatchId} requires review", id);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            outcome = "cancelled";
+            throw;
         }
         catch (Exception exception) when (!ct.IsCancellationRequested)
         {
@@ -123,9 +136,14 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
                 }
             }
             activity?.SetTag("analytics.batch.status", failed ? "failed" : "retry");
+            outcome = failed ? "failed" : "retry";
             activity?.SetTag("analytics.batch.error_type", exception.GetType().Name);
             activity?.SetStatus(ActivityStatusCode.Error, exception.GetType().Name);
             logger.LogWarning("Batch {BatchId} attempt failed: {ErrorType}", id, exception.GetType().Name);
+        }
+        finally
+        {
+            metrics?.CompleteBatch(outcome, Stopwatch.GetElapsedTime(started).TotalSeconds);
         }
     }
 }

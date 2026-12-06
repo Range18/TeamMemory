@@ -9,7 +9,7 @@ using Shared.Observability;
 namespace AnalyticsService.Processing;
 
 public sealed class OutboxPublisher(IDbContextFactory<AnalyticsDbContext> contextFactory, IBus bus, ILogger<OutboxPublisher> logger,
-    IProcessingCheckpoint? checkpoint = null) : BackgroundService
+    IProcessingCheckpoint? checkpoint = null, AnalyticsMetrics? metrics = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -37,33 +37,47 @@ public sealed class OutboxPublisher(IDbContextFactory<AnalyticsDbContext> contex
             .OrderBy(e => e.CreatedAt).ThenBy(e => e.EventId).Take(100).ToListAsync(ct);
         foreach (var item in pending)
         {
-            var type = item.EventType switch
-            {
-                nameof(NewTaskReported) => typeof(NewTaskReported),
-                nameof(BlockerDetected) => typeof(BlockerDetected),
-                nameof(TaskAtRisk) => typeof(TaskAtRisk),
-                nameof(TaskUpdated) => typeof(TaskUpdated),
-                _ => throw new InvalidOperationException("Unknown analytics event type.")
-            };
-            var message = (TaskAnalyticsEvent)JsonSerializer.Deserialize(item.Payload, type)!;
-            using var activity = TeamMemoryTelemetry.StartActivity("analytics.outbox.publish", ActivityKind.Producer, item.TraceParent);
-            activity?.SetTag("messaging.event_id", item.EventId);
-            activity?.SetTag("messaging.event_type", item.EventType);
             try
             {
-                await bus.Publish(message, type, context => context.MessageId = item.EventId, ct);
+                var type = item.EventType switch
+                {
+                    nameof(NewTaskReported) => typeof(NewTaskReported),
+                    nameof(BlockerDetected) => typeof(BlockerDetected),
+                    nameof(TaskAtRisk) => typeof(TaskAtRisk),
+                    nameof(TaskUpdated) => typeof(TaskUpdated),
+                    _ => throw new InvalidOperationException("Unknown analytics event type.")
+                };
+                var message = (TaskAnalyticsEvent)JsonSerializer.Deserialize(item.Payload, type)!;
+                using var activity = TeamMemoryTelemetry.StartActivity("analytics.outbox.publish", ActivityKind.Producer, item.TraceParent);
+                activity?.SetTag("messaging.event_id", item.EventId);
+                activity?.SetTag("messaging.event_type", item.EventType);
+                try
+                {
+                    await bus.Publish(message, type, context => context.MessageId = item.EventId, ct);
+                }
+                catch (Exception exception)
+                {
+                    activity?.SetStatus(ActivityStatusCode.Error, exception.GetType().Name);
+                    throw;
+                }
+                activity?.SetTag("analytics.outbox.published", true);
+                checkpoint?.Hit("outbox_after_publish");
+                // Crash here may redeliver the same EventId. Subscribers must deduplicate by EventId.
+                var publishedAt = DateTimeOffset.UtcNow;
+                await db.OutboxMessages.Where(e => e.EventId == item.EventId)
+                    .ExecuteUpdateAsync(update => update.SetProperty(e => e.PublishedAt, publishedAt), ct);
+                metrics?.OutboxDelivery("published");
             }
-            catch (Exception exception)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                activity?.SetStatus(ActivityStatusCode.Error, exception.GetType().Name);
+                metrics?.OutboxDelivery("cancelled");
                 throw;
             }
-            activity?.SetTag("analytics.outbox.published", true);
-            checkpoint?.Hit("outbox_after_publish");
-            // Crash here may redeliver the same EventId. Subscribers must deduplicate by EventId.
-            var publishedAt = DateTimeOffset.UtcNow;
-            await db.OutboxMessages.Where(e => e.EventId == item.EventId)
-                .ExecuteUpdateAsync(update => update.SetProperty(e => e.PublishedAt, publishedAt), ct);
+            catch
+            {
+                metrics?.OutboxDelivery("error");
+                throw;
+            }
         }
     }
 }

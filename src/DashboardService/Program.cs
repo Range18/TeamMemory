@@ -14,10 +14,12 @@ using Shared.Observability;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddTeamMemoryMetrics("teammemory-dashboard");
 builder.AddTeamMemoryTracing("teammemory-dashboard", tracing =>
 {
     tracing.AddAspNetCoreInstrumentation(options =>
-        options.Filter = context => !context.Request.Path.StartsWithSegments("/health"));
+        options.Filter = context => !context.Request.Path.StartsWithSegments("/health")
+            && !context.Request.Path.StartsWithSegments("/metrics"));
     tracing.AddNpgsql();
 });
 builder.Services.AddHealthChecks();
@@ -106,6 +108,7 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+app.UseTeamMemoryMetrics();
 
 app.UseCors("MiniApp");
 app.UseAuthentication();

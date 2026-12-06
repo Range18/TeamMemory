@@ -11,11 +11,12 @@
 | PostgreSQL 17 StatefulSet | Базы `analytics`, `group_dashboard` | PVC 5 Gi, Service 5432 |
 | RabbitMQ 4.4 StatefulSet | MassTransit, management API | PVC 2 Gi, стабильный `rabbit@rabbitmq-0`, Services 5672/15672 |
 | `database-init` Job | Идемпотентное создание двух баз | Не очищает существующие таблицы |
-| Analytics Deployment | Consumer, анализ, outbox | Отдельный Generic Host, без HTTP |
+| Analytics Deployment | Consumer, анализ, outbox и `/metrics` | Внутренний Service 8080; отдельные health probes пока не реализованы |
 | Dashboard Deployment | REST, авторизация, SignalR | Внутренний Service 8080 |
 | Ingestion Deployment | Telegram webhook → RabbitMQ | Внутренний Service 8080 |
 | Frontend Deployment | React и Kubernetes nginx-конфигурация | Service 80; `/api/telegram/webhook` → Ingestion, `/api/` и `/hubs/` → Dashboard |
 | Jaeger Deployment | OTLP 4317 и UI 16686 | In-memory, трейсы теряются при рестарте |
+| Prometheus Deployment | Метрики трёх сервисов и RabbitMQ | PVC 2 Gi; внутренний Service 9090, retention 7 дней / 1 GB |
 | Demo: mock-llm + smoke Job | Детерминированный анализ и проверка потока | Только синтетические данные, без Telegram/LLM API |
 
 Все Services — внутренние ClusterIP/headless; NodePort, LoadBalancer и публичного Ingress нет.
@@ -28,7 +29,7 @@ Pod не получают service-account token; у всех контейнер�
 
 - Docker Desktop с работающим Linux engine либо Docker Engine на Linux.
 - `minikube`, `kubectl` с Kustomize, Python 3.11+ в PATH.
-- Доступ к registry образов, NuGet и npm для сборки. Профилю выделяется 4 CPU и 6 GiB RAM; свободного места нужно больше суммарных 7 GiB PVC из-за образов и сборок.
+- Доступ к registry образов, NuGet и npm для сборки. Профилю выделяется 4 CPU и 6 GiB RAM; свободного места нужно больше суммарных 9 GiB PVC из-за образов и сборок.
 - Дефолтные minikube addons `storage-provisioner` и `default-storageclass` включены. Проверка: `minikube -p teammemory addons list`.
 
 Скрипт использует выделенный профиль/context `teammemory` и namespace `teammemory`; **не использует текущий kubectl context**.
@@ -57,7 +58,7 @@ python deploy/k8s/minikube.py status
 
 `deploy` применяет Kustomize по метке `teammemory.io/stage`:
 
-1. Namespace, ConfigMaps, Services, PostgreSQL, RabbitMQ, Jaeger и demo LLM; ожидает rollout.
+1. Namespace, ConfigMaps, Services, PostgreSQL, RabbitMQ, Jaeger, Prometheus и demo LLM; ожидает rollout.
 2. Пересоздаёт только завершённый/старый `database-init` Job, ждёт его успешного завершения.
 3. Применяет/перезапускает Analytics и Dashboard, ждёт rollout и реальные consumers очередей `TelegramMessageCreated` и `GroupRegistration` в RabbitMQ.
 4. Применяет/перезапускает Ingestion и frontend. При неуспехе предыдущего этапа следующие ресурсы не применяются.
@@ -121,8 +122,8 @@ Secret содержит DB/MQ/Telegram/LLM credentials; workloads получаю
 Dashboard/Ingestion используют существующие `/health/live` и `/health/ready`, с startupProbe для долгого старта; readiness MassTransit отражает состояние bus.
 Startup/liveness не подменяют проверку SQL-запроса, а PostgreSQL пока не включён в Dashboard readiness.
 Для PostgreSQL/RabbitMQ используются штатные exec probes, для Jaeger — TCP UI, для frontend/mock LLM — HTTP.
-Analytics **не имеет HTTP-host**, поэтому фиктивных HTTP/TCP/process probes нет. Его Kubernetes Ready означает только запущенный контейнер; проверка реального consumer в deploy и E2E smoke дают дополнительное подтверждение работы.
-Полноценные HTTP/probes Worker, DB readiness и переход сервисов с 8080 на 80 остаются [задачей #17](https://github.com/Range18/TeamMemory/issues/17). Её нельзя считать выполненной этими манифестами.
+Analytics имеет HTTP-host для `/metrics`, но этот endpoint не доказывает готовность Worker и не используется как probe. Его Kubernetes Ready означает только запущенный контейнер; проверка реального consumer в deploy даёт дополнительное подтверждение работы.
+Полноценные health/probes Worker, DB readiness и переход сервисов с 8080 на 80 остаются [задачей #17](https://github.com/Range18/TeamMemory/issues/17). Её нельзя считать выполненной этими манифестами.
 Grace period .NET pod — 60 секунд: больше текущих timeout завершения хостов (30/45 секунд); Kubernetes посылает SIGTERM непосредственно существующему dotnet entrypoint.
 
 ## Остановка и удаление

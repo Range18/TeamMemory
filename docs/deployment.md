@@ -83,8 +83,9 @@ dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d group_dashboard -c "\dt"'
 `group_dashboard` — `groups`, `group_managers`, `analytics_events`, `digest_notifications`.
 При нестандартном `RABBITMQ_VHOST` добавляйте `-p <VHOST>` к `rabbitmqctl`.
 
-Analytics — Worker без HTTP-сервера и фиктивного healthcheck. Статус `running`
+Analytics — Worker с HTTP-экспортёром `/metrics`; полноценного healthcheck Worker пока нет. Статус `running`
 и `up --wait` для него не означают готовность обработки: нужны проверки выше.
+Prometheus запускается отдельным сервисом; доступ, метрики и scrape targets описаны в [telemetry.md](telemetry.md#prometheus-и-метрики).
 Web-сервисы имеют `/health/live` и `/health/ready`; readiness включает проверку
 MassTransit. Эти адреса доступны только внутри Docker-сети.
 

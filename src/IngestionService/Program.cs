@@ -21,9 +21,11 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 });
 
 builder.AddTeamMemoryTracing("teammemory-ingestion", tracing => tracing.AddAspNetCoreInstrumentation(options =>
-    options.Filter = context => !context.Request.Path.StartsWithSegments("/health")));
+    options.Filter = context => !context.Request.Path.StartsWithSegments("/health")
+        && !context.Request.Path.StartsWithSegments("/metrics")));
 
 var rabbitMq = builder.Configuration.GetSection("RabbitMq");
+builder.Services.AddTeamMemoryMetrics("teammemory-ingestion");
 builder.Services.Configure<MassTransitHostOptions>(options => options.WaitUntilStarted = true);
 var telegramBotToken = builder.Configuration["TELEGRAM_BOT_TOKEN"];
 
@@ -63,6 +65,7 @@ builder.Services.AddMassTransit(x =>
 });
 
 var app = builder.Build();
+app.UseTeamMemoryMetrics();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 
 // Explicit maintenance command: configures Telegram without starting the HTTP host or bus.

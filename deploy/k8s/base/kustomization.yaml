@@ -7,6 +7,7 @@ resources:
   - postgres.yaml
   - rabbitmq.yaml
   - jaeger.yaml
+  - prometheus.yaml
   - database-init.yaml
   - analytics.yaml
   - dashboard.yaml
@@ -19,6 +20,12 @@ configMapGenerator:
   - name: frontend-nginx
     files:
       - default.conf=nginx.conf
+  - name: prometheus-config
+    files:
+      - prometheus.yml
+  - name: rabbitmq-plugins
+    files:
+      - enabled_plugins=rabbitmq-enabled-plugins
 generatorOptions:
   labels:
     app.kubernetes.io/part-of: teammemory

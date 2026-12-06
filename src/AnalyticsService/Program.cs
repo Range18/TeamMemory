@@ -6,9 +6,10 @@ using Shared.Observability;
 
 Env.NoClobber().TraversePath().Load(Path.Combine(AppContext.BaseDirectory, ".env"));
 
-var builder = Host.CreateApplicationBuilder(args);
+var builder = WebApplication.CreateBuilder(args);
 
 builder.AddTeamMemoryTracing("teammemory-analytics", tracing => tracing.AddNpgsql());
+builder.Services.AddTeamMemoryMetrics("teammemory-analytics");
 
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
@@ -17,6 +18,9 @@ builder.Services.AddAnalytics(builder.Configuration);
 builder.Services.AddAnalyticsMessaging(builder.Configuration);
 builder.Services.AddHostedService<AnalysisWorker>();
 builder.Services.AddHostedService<OutboxPublisher>();
+builder.Services.AddSingleton<AnalyticsMetrics>();
+builder.Services.AddOptions<MetricsOptions>().BindConfiguration("Metrics").ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddHostedService<BacklogMetricsWorker>();
 
 var host = builder.Build();
 if (args.Contains("--queues") || args.Contains("--batch"))
@@ -33,4 +37,5 @@ if (args.Contains("--queues") || args.Contains("--batch"))
     Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(await store.QueueStatus(CancellationToken.None)));
     return;
 }
+host.UseTeamMemoryMetrics();
 host.Run();

@@ -15,7 +15,7 @@ OpenAI-совместимый HTTP API модели и публикует соб
 Демо в Yandex Cloud (VM, домен, остановка/запуск, стоимость) —
 [docs/yandex-cloud-demo.md](docs/yandex-cloud-demo.md).
 CI/CD и релизный деплой — [docs/deployment.md](docs/deployment.md#cicd-github-actions).
-Трассировка через OpenTelemetry и Jaeger — [docs/telemetry.md](docs/telemetry.md).
+Метрики Prometheus и трассировка OpenTelemetry/Jaeger — [docs/telemetry.md](docs/telemetry.md).
 GitHub-коннекторы — в планах.
 
 ## Архитектура

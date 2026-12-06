@@ -22,6 +22,7 @@ USER $APP_UID
 
 FROM runtime AS analytics
 COPY --from=build /publish/AnalyticsService/ ./
+EXPOSE 8080
 ENTRYPOINT ["dotnet", "AnalyticsService.dll"]
 
 FROM runtime AS dashboard

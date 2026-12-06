@@ -2,6 +2,8 @@ x-otel-env: &otel-env
   OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
   OTEL_EXPORTER_OTLP_PROTOCOL: grpc
   Telemetry__SamplingRatio: ${Telemetry__SamplingRatio:-1.0}
+  Metrics__RefreshSeconds: ${Metrics__RefreshSeconds:-15}
+  Metrics__QueryTimeoutSeconds: ${Metrics__QueryTimeoutSeconds:-5}
 
 services:
   postgres:
@@ -34,6 +36,7 @@ services:
       RABBITMQ_DEFAULT_VHOST: "/"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
+      - ./deploy/k8s/base/rabbitmq-enabled-plugins:/etc/rabbitmq/enabled_plugins:ro
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
@@ -47,6 +50,20 @@ services:
     ports:
       - "127.0.0.1:16686:16686"
       - "127.0.0.1:4317:4317"
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=1GB
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./deploy/k8s/base/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
 
   database-init:
     image: postgres:17
@@ -71,6 +88,8 @@ services:
       context: .
       target: analytics
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:5082:8080"
     depends_on:
       database-init:
         condition: service_completed_successfully
@@ -79,6 +98,7 @@ services:
     environment:
       <<: *otel-env
       DOTNET_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://0.0.0.0:8080
       ConnectionStrings__Analytics: Host=postgres;Port=5432;Database=analytics;Username=teammemory;Password=teammemory
       RabbitMq__Host: rabbitmq
       LlmApi__Endpoint: ${LlmApi__Endpoint:-https://api.deepseek.com/chat/completions}
@@ -159,3 +179,4 @@ services:
 volumes:
   analytics-data:
   rabbitmq-data:
+  prometheus-data:

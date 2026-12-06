@@ -1,5 +1,29 @@
 # Проверки хранения Analytics Service
 
+## Метрики
+
+`--metrics-only` запускает изолированный HTTP-host и проверяет `/metrics`, HTTP success/error/duration, bounded route labels и отсутствие query secrets в экспорте.
+`--metrics-db-only` создаёт отдельную БД `analytics_metrics_checks_<guid>`, проверяет SQL snapshot gauges и обработку батчей с подменным анализатором, затем удаляет эту БД.
+Обе проверки также включены в существующие соответствующие режимы общего прогона; новые CI jobs не добавлялись.
+
+```text
+dotnet build TeamMemory.sln -c Release
+dotnet tests/AnalyticsService.Checks/bin/Release/net10.0/AnalyticsService.Checks.dll --metrics-only
+docker compose -p teammemory-metrics-checks -f tests/AnalyticsService.Checks/docker-compose.yml up -d --wait
+```
+
+Если Windows Application Control блокирует зависимости, общий прогон можно выполнить в Linux на изолированной тестовой инфраструктуре:
+
+```text
+docker run --rm --network teammemory-metrics-checks_default --mount "type=bind,source=<ABSOLUTE_CHECKS_BIN>,target=/checks,readonly" --env "ANALYTICS_CHECKS_CONNECTION=Host=postgres;Port=5432;Username=teammemory;Password=teammemory" mcr.microsoft.com/dotnet/aspnet:10.0-noble dotnet /checks/AnalyticsService.Checks.dll
+```
+
+`<ABSOLUTE_CHECKS_BIN>` — абсолютный путь к `tests/AnalyticsService.Checks/bin/Release/net10.0`. Корень репозитория и рабочий `.env` не монтируются.
+Для брокерной проверки добавьте `--env ANALYTICS_CHECKS_RABBIT_HOST=rabbitmq --env ANALYTICS_CHECKS_RABBIT_PORT=5672` и режим `--rabbit-only`.
+После проверки: `docker compose -p teammemory-metrics-checks -f tests/AnalyticsService.Checks/docker-compose.yml down --volumes` — удаляются только данные этого тестового проекта.
+
+Фактические результаты метрик: [docs/metrics-validation.md](../../docs/metrics-validation.md). Старые ограничения/результаты ниже относятся к предыдущим этапам разработки.
+
 Расширенные сценарии контекста, очередей, ревизий, редактирований, сбоев и Dashboard перечислены в [матрице 38 сценариев](scenario-matrix.md). Их фактическое выполнение пока не подтверждено: локальный запуск блокирует Windows Application Control. Сборка не заменяет выполнение проверок.
 
 Для настоящего RabbitMQ используется отдельный режим `--rabbit-only`, случайная тестовая очередь и publisher confirms. Адрес задаётся переменными `ANALYTICS_CHECKS_RABBIT_HOST`, `ANALYTICS_CHECKS_RABBIT_PORT` (5673), `ANALYTICS_CHECKS_RABBIT_USER` и `ANALYTICS_CHECKS_RABBIT_PASSWORD` (teammemory). Корневой `.env` не читается. PostgreSQL-проверки дополнительно создают отдельные БД для проверки старой схемы и Dashboard; база из пользовательской строки подключения не изменяется.
