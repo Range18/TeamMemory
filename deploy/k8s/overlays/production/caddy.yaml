@@ -74,7 +74,10 @@ spec:
           securityContext:
             allowPrivilegeEscalation: false
           readinessProbe:
-            httpGet: {path: /, port: http}
+            # HTTP probes follow Caddy's HTTPS redirect to the pod IP and fail
+            # certificate validation. TCP proves the listener is up; public
+            # HTTPS is checked separately after the release.
+            tcpSocket: {port: http}
             periodSeconds: 10
             timeoutSeconds: 5
           livenessProbe:

@@ -22,6 +22,9 @@ configMapGenerator:
   - name: caddy-config
     files:
       - Caddyfile
+    options:
+      labels:
+        teammemory.io/stage: edge
 patches:
   - path: config-patch.yaml
   - path: dashboard-patch.yaml
