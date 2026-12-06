@@ -1,6 +1,6 @@
 # Матрица соответствия требованиям регламента
 
-Дата сверки: 7 декабря 2026 года. База: `main@870ab2d`, ветка `kuber-deploy`.
+Дата сверки: 7 декабря 2026 года. База: `main@445aa7b`, релизы `v0.4.0` и `v0.4.1`.
 
 Документ сопоставляет требования регламента с текущим кодом и конфигурацией, способом проверки и фактическим доказательством либо открытой задачей. Он не заменяет отчёт о новом прогоне: реализации и проверки разделены, старые результаты не переносятся на новый commit. Перечень требований приведён по тексту регламента, переданному для задачи #25; статусы и открытые задачи сверены с issue #8–#24. Матрица не утверждает полное соответствие регламенту.
 
@@ -29,6 +29,8 @@
 - **E5** — [deploy/k8s/README.md](../deploy/k8s/README.md) и [metrics-validation.md](metrics-validation.md): старые манифесты и minikube-сценарий; живой rollout в minikube не выполнялся. В `kuber-deploy` minikube удалён, добавлены k3s-overlays, release gate, smoke и rollback, но новый Release run ещё не выполнялся.
 - **E6** — [docs/telemetry.md](telemetry.md) и код `Shared.Observability`: конфигурация OpenTelemetry/Jaeger; скриншотов и замеров трасс в репозитории нет.
 - **E7** — [CI run 47711268324](https://github.com/Range18/TeamMemory/actions/runs/47711268324), 2026-12-07, commit `2123d02`, success. Jobs: `quality` (`dotnet format --verify-no-changes`), `backend` (сборка с анализаторами, `--analysis-only`, PostgreSQL, `--rabbit-only`), `frontend` (`npm ci`, `npm run lint`, `npm run build`), `docker` (четыре образа), `ci-ok`.
+- **E8** — [Release run 47715392030](https://github.com/Range18/TeamMemory/actions/runs/47715392030), `v0.4.0`, commit `c1a7125`, success. `verify-ci` подтвердил CI-зелёный SHA и `ci-ok`; `build` запушил четыре digest-образа; `deploy-k8s-test` прошёл k3d smoke и rollback-check; `deploy-k8s-production` пропущен, потому что `K8S_PRODUCTION_ENABLED` не был включён; branch protection — `UNVERIFIED`.
+- **E9** — [Release run 47716706350](https://github.com/Range18/TeamMemory/actions/runs/47716706350), `v0.4.1`, commit `445aa7b`, success. Тот же gate/build/k3d smoke. Production вручную развёрнут в k3s на Yandex Cloud VM из digest-образов `v0.4.1`; проверены `/health` (200), `/` (200), `/api/auth/me` без initData (401), webhook без secret (401), consumers `TelegramMessageCreated` и `GroupRegistration`. Self-hosted runner и branch protection не подтверждены.
 
 ## Стек и инфраструктура
 
@@ -36,14 +38,14 @@
 | --- | --- | --- | --- | --- | --- |
 | STK-01 | C#, ASP.NET Core | Реализовано | Проверено | `TeamMemory.sln`, `src/*/*.csproj`, `net10.0` | E1 |
 | STK-02 | Микросервисы, минимум 3 | Реализовано | Проверено | `src/IngestionService`, `src/AnalyticsService`, `src/DashboardService`, `frontend` | E1 |
-| STK-03 | Docker + Kubernetes | Реализовано | Частично | Dockerfile ×4, `deploy/k8s/overlays/*`, `deploy/k8s/release.py` | Docker — E1; K8s render/schema tests — новый CI job; live k3s rollout ждёт первого Release run |
-| STK-04 | Деплой в minikube (локально); Yandex Cloud — опционально | Реализовано | Частично | `deploy/k8s/overlays/production`, `docs/yandex-cloud-demo.md`, `.github/workflows/release.yml` | Production — k3s в Yandex Cloud; minikube удалён; фактический первый rollout ещё не выполнялся |
+| STK-03 | Docker + Kubernetes | Реализовано | Проверено | Dockerfile ×4, `deploy/k8s/overlays/*`, `deploy/k8s/release.py` | Docker — E1; K8s render/schema tests — CI; live k3s rollout — E9 |
+| STK-04 | Деплой в minikube (локально); Yandex Cloud — опционально | Реализовано | Проверено | `deploy/k8s/overlays/production`, `docs/yandex-cloud-demo.md`, `.github/workflows/release.yml` | Production — k3s в Yandex Cloud; minikube удалён; live rollout — E9 |
 | STK-05 | RabbitMQ + MassTransit | Реализовано | Частично | `MessagingServiceCollectionExtensions.cs`, `Program.cs`, MassTransit 8.5.12 | E1 (`--rabbit-only` — raw RabbitMQ.Client); реальные publishers/consumers — #22 |
 | STK-06 | Конфигурация через env, секреты вне репозитория | Реализовано | Частично | DotNetEnv, `.env.example`, `deploy/k8s/secret.env.example`, `.gitignore`, K8s Secrets | Код/конфиг; внешние секреты и история Git не проверялись |
 | STK-07 | Serilog → stdout (JSON) → ELK | Частично | Не проверено | `AnalyticsService/Program.cs`: `AddJsonConsole`; Dashboard/Ingestion — стандартное логирование | ELK и Serilog отсутствуют; #10 |
 | STK-08 | Prometheus `/metrics` | Реализовано | Проверено | `Shared.Observability`, `deploy/k8s/base/prometheus.yml`, `/metrics` | E4; metrics-проверки входят в E1 |
 | STK-09 | OpenTelemetry → Jaeger | Реализовано | Частично | `Shared.Observability`, Jaeger в Compose/K8s | E1 (`TraceContextChecks`), E6; live-артефакта трассы нет; #7 закрыт |
-| STK-10 | CI/CD GitHub Actions или GitLab CI | Реализовано | Частично | `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `deploy/scripts/release_gate.py` | E1, E2, E7; release gate и k3s CD реализованы, live run ждёт первого тега; branch protection не подтверждён |
+| STK-10 | CI/CD GitHub Actions или GitLab CI | Реализовано | Проверено | `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `deploy/scripts/release_gate.py` | E1, E2, E7, E8, E9; branch protection — `UNVERIFIED` |
 
 ## Сервисы
 
@@ -102,9 +104,9 @@
 | CI-02 | CI: тесты | Реализовано | Проверено | `ci.yml`: `--analysis-only`, PostgreSQL, `--rabbit-only`, frontend | E1 |
 | CI-03 | CI: линтеры и статический анализ | Реализовано | Проверено | `.github/workflows/ci.yml`, `Directory.Build.props`, `.editorconfig`, `frontend/eslint.config.js` | E7: `quality`, `backend`, `frontend` |
 | CI-04 | Каждый PR проходит CI | Реализовано | Частично | `ci.yml`: `pull_request` | E2 подтверждает прогон на PR; фактическое состояние branch protection не проверялось — нет доступа к настройкам репозитория |
-| CI-05 | CD: деплой в minikube или Yandex Cloud (build → push → apply K8s) | Реализовано | Частично | `release.yml`, `deploy/k8s/release.py`, `deploy/k8s/overlays/*` | CI gate → GHCR → k3d smoke → k3s production; live Release run ещё не выполнялся |
-| CI-06 | Helm/kustomize (опционально) | Реализовано | Частично | `deploy/k8s/base`, `deploy/k8s/overlays/*` | Render/schema tests в CI; live rollout ждёт первого Release run |
-| CI-07 | Pipeline: build, test, lint, docker-build, push, deploy | Реализовано | Частично | `ci.yml`, `release.yml` | Build/test/lint/docker/push/deploy есть; deploy — k3s, фактический прогон ещё не выполнялся |
+| CI-05 | CD: деплой в minikube или Yandex Cloud (build → push → apply K8s) | Реализовано | Проверено | `release.yml`, `deploy/k8s/release.py`, `deploy/k8s/overlays/*` | CI gate → GHCR → k3d smoke — E8/E9; production k3s rollout — E9 (вручную, runner не зарегистрирован) |
+| CI-06 | Helm/kustomize (опционально) | Реализовано | Проверено | `deploy/k8s/base`, `deploy/k8s/overlays/*` | Render/schema tests в CI; live k3s rollout — E9 |
+| CI-07 | Pipeline: build, test, lint, docker-build, push, deploy | Реализовано | Проверено | `ci.yml`, `release.yml` | Build/test/lint/docker/push — E1/E7; K8s deploy — E8/E9 |
 | CI-08 | Секреты через CI/K8s Secrets | Реализовано | Частично | GitHub Secrets, K8s Secret `teammemory-secrets`, `ghcr-pull`, `K8S_KUBECONFIG` | Код/конфиг; фактические значения и доступы не проверялись |
 | CI-09 | Документация локального запуска (make/scripts) | Реализовано | Частично | `README.md`, `docs/docker-run.md`, `docs/deployment.md`, `deploy/k8s/README.md`, `deploy/k8s/release.py` | Документы и скрипты есть; Makefile нет |
 
@@ -114,7 +116,7 @@
 | --- | --- | --- | --- | --- | --- |
 | TST-01 | Unit: бизнес-логика, покрытие более 60% | План | Не проверено | `tests/AnalyticsService.Checks` | Покрытие не измеряется — #13 |
 | TST-02 | Integration: REST endpoints, RabbitMQ publisher/consumer, БД | Частично | Частично | `tests/AnalyticsService.Checks`, PostgreSQL/RabbitMQ | БД и raw RabbitMQ проверены E1; REST pipeline — #14; реальные MassTransit publishers/consumers — #22 |
-| TST-03 | E2E (опционально): API → Worker → БД + SignalR | Реализовано | Частично | `deploy/k8s/overlays/cd-test/smoke.yaml`, `docs/metrics-validation.md` | Smoke проверяет frontend, auth, SignalR negotiate, consumers, mock LLM и digest; фактический Release run ещё не выполнялся |
+| TST-03 | E2E (опционально): API → Worker → БД + SignalR | Реализовано | Проверено | `deploy/k8s/overlays/cd-test/smoke.yaml`, `docs/metrics-validation.md` | E8/E9: smoke проверяет frontend, auth, SignalR negotiate, consumers, mock LLM, digest и SQL; rollback-check |
 
 ## Безопасность
 
@@ -130,7 +132,7 @@
 
 - **Telegram auth.** Dashboard REST принимает `X-Telegram-Init-Data`, SignalR — `initData` в query string. Development bypass работает только в Development при заданном `MiniApp:DevelopmentManagerId` и отсутствии initData. JWT/OAuth нет; это осознанная альтернатива «другое» из регламента. Ingestion защищает webhook заголовком `X-Telegram-Bot-Api-Secret-Token`. Analytics `/metrics` не имеет отдельной аутентификации и не маршрутизируется публично.
 - **Advisory lock vs lease.** `DatabaseSessionLock` — сессионная PostgreSQL advisory-блокировка через DistributedLock.Postgres. Она исключает одновременную работу двух worker/publisher, но не имеет TTL, продления и fencing-токена. Это не lease; требование закрывается задачей #16, текущую защиту нельзя удалять до появления проверенного эквивалента.
-- **Kubernetes в Yandex Cloud.** Production — k3s на одной Linux VM в Yandex Cloud, Caddy на 80/443, Kustomize-overlays и self-hosted runner. Docker Compose остаётся только для локальной разработки; production Compose/SSH-деплой удалён. Проверенный live rollout и branch protection должны быть подтверждены отдельным Release run, а не старым PASS.
+- **Kubernetes в Yandex Cloud.** Production — k3s на одной Linux VM в Yandex Cloud, Caddy на 80/443, Kustomize-overlays. Docker Compose остаётся только для локальной разработки; production Compose/SSH-деплой удалён. Live rollout подтверждён E9. Self-hosted runner для автоматического production job ещё не зарегистрирован, поэтому E9 — ручной деплой из digest-образов; branch protection остаётся `UNVERIFIED`.
 - **Tracing vs metrics.** Prometheus и OpenTelemetry/Jaeger независимы. `up=1` и успешный scrape не доказывают доставку трасс, а трейс не доказывает корректность метрик. Jaeger использует in-memory storage; ELK отсутствует. В репозитории нет фиктивных скриншотов Jaeger/ELK и нет процента coverage.
 - **SignalR: отправка vs доставка.** `DigestNotificationWorker` вызывает `IHubContext.SendAsync` и после этого выставляет `SentAtUtc`. Это подтверждает серверную отправку, но не получение и обработку конкретным клиентом. Per-client ack/retry нет; trace context отложенной отправки — #23.
 
