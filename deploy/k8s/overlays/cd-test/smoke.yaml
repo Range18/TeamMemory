@@ -165,6 +165,7 @@ data:
         print("Dashboard group registration: visible")
 
         text = f"Smoke task {RUN_ID}"
+        expected_task_title = text
         message = {
             "update_id": base_update + 1,
             "message": {
@@ -195,7 +196,7 @@ data:
                 headers=auth_headers,
                 expected=(200, 404),
             )
-            return status == 200 and RUN_ID in body.decode("utf-8")
+            return status == 200 and expected_task_title in body.decode("utf-8")
         wait_for("synthetic task in Dashboard digest", digest_visible)
         print("Dashboard digest contains synthetic task")
         print("Smoke PASS: frontend, auth, SignalR, RabbitMQ consumers, synthetic processing and digest")
