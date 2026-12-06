@@ -28,6 +28,6 @@ data:
   Analytics__MaxAttempts: "5"
   Analytics__MinimumConfidence: "0.85"
   Digest__TimeZone: Asia/Yekaterinburg
-  Telegram__SourceInstance: minikube
+  Telegram__SourceInstance: k3s
   # Production does not register Telegram webhooks automatically. Registration is explicit.
   WEBHOOK_BASE_URL: ""

@@ -1,0 +1,28 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: teammemory
+resources:
+  - namespace.yaml
+  - ../../base
+  - caddy.yaml
+images:
+  - name: teammemory/analytics
+    newName: ghcr.io/range18/teammemory-analytics
+    newTag: production
+  - name: teammemory/dashboard
+    newName: ghcr.io/range18/teammemory-dashboard
+    newTag: production
+  - name: teammemory/ingestion
+    newName: ghcr.io/range18/teammemory-ingestion
+    newTag: production
+  - name: teammemory/frontend
+    newName: ghcr.io/range18/teammemory-frontend
+    newTag: production
+configMapGenerator:
+  - name: caddy-config
+    files:
+      - Caddyfile
+patches:
+  - path: config-patch.yaml
+  - path: dashboard-patch.yaml
+  - path: app-pull-secrets-patch.yaml

@@ -1,0 +1,267 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: smoke-script
+  labels:
+    teammemory.io/stage: smoke
+data:
+  smoke.py: |
+    import base64
+    import hashlib
+    import hmac
+    import json
+    import os
+    import time
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    DASHBOARD = os.environ.get("DASHBOARD_URL", "http://dashboard:8080")
+    INGESTION = os.environ.get("INGESTION_URL", "http://ingestion:8080")
+    FRONTEND = os.environ.get("FRONTEND_URL", "http://frontend:80")
+    RABBIT = os.environ.get("RABBITMQ_MANAGEMENT_URL", "http://rabbitmq:15672")
+    RUN_ID = os.environ["SMOKE_RUN_ID"]
+    MANAGER_ID = int(os.environ.get("SMOKE_MANAGER_ID", "900000001"))
+    BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
+    WEBHOOK_SECRET = os.environ["TELEGRAM_WEBHOOK_SECRET"]
+    RABBIT_USER = os.environ["RABBITMQ_USER"]
+    RABBIT_PASSWORD = os.environ["RABBITMQ_PASSWORD"]
+
+
+    def call(method, url, *, headers=None, payload=None, expected=(200,), timeout=20):
+        data = None
+        if payload is not None:
+            data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        elif method == "POST":
+            data = b""
+        request = urllib.request.Request(url, data=data, method=method, headers=dict(headers or {}))
+        if data is not None:
+            request.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                body = response.read()
+                status = response.status
+        except urllib.error.HTTPError as error:
+            body = error.read()
+            status = error.code
+        if status not in expected:
+            raise RuntimeError(f"{method} {url} returned {status}: {body[:300]!r}")
+        return status, body
+
+
+    def wait_for(label, action, timeout=180):
+        deadline = time.monotonic() + timeout
+        last_error = None
+        while time.monotonic() < deadline:
+            try:
+                value = action()
+                if value:
+                    return value
+            except Exception as error:
+                last_error = error
+            time.sleep(2)
+        raise RuntimeError(f"Timed out waiting for {label}: {last_error or 'condition not met'}")
+
+
+    def make_init_data():
+        auth_date = str(int(time.time()))
+        user = json.dumps({
+            "id": MANAGER_ID,
+            "is_bot": False,
+            "first_name": "Smoke",
+            "username": "smoke_manager",
+            "language_code": "en",
+        }, separators=(",", ":"))
+        fields = {"auth_date": auth_date, "query_id": "smoke", "user": user}
+        data_check = "\n".join(f"{key}={fields[key]}" for key in sorted(fields))
+        secret = hmac.new(b"WebAppData", BOT_TOKEN.encode("utf-8"), hashlib.sha256).digest()
+        fields["hash"] = hmac.new(secret, data_check.encode("utf-8"), hashlib.sha256).hexdigest()
+        return urllib.parse.urlencode(fields)
+
+
+    def telegram_user():
+        return {
+            "id": MANAGER_ID,
+            "is_bot": False,
+            "first_name": "Smoke",
+            "last_name": "Manager",
+            "username": "smoke_manager",
+            "language_code": "en",
+        }
+
+
+    def main():
+        init_data = make_init_data()
+        auth_headers = {"X-Telegram-Init-Data": init_data}
+        basic = base64.b64encode(f"{RABBIT_USER}:{RABBIT_PASSWORD}".encode("utf-8")).decode("ascii")
+        rabbit_headers = {"Authorization": f"Basic {basic}"}
+
+        status, _ = call("GET", f"{FRONTEND}/")
+        print(f"frontend: {status}")
+        for path in ("/health/live", "/health/ready"):
+            status, _ = call("GET", f"{DASHBOARD}{path}")
+            print(f"dashboard {path}: {status}")
+
+        status, _ = call("GET", f"{DASHBOARD}/api/auth/me", expected=(401,))
+        print(f"dashboard /api/auth/me without initData: {status}")
+        status, body = call("GET", f"{DASHBOARD}/api/auth/me", headers=auth_headers)
+        current = json.loads(body)
+        if str(current.get("telegramId")) != str(MANAGER_ID):
+            raise RuntimeError("Dashboard authenticated a different Telegram user.")
+        print(f"dashboard /api/auth/me with initData: {status}")
+
+        status, body = call(
+            "POST",
+            f"{DASHBOARD}/hubs/groups/negotiate?negotiateVersion=1&initData={urllib.parse.quote(init_data)}",
+        )
+        negotiation = json.loads(body)
+        if not (negotiation.get("connectionToken") or negotiation.get("connectionId")):
+            raise RuntimeError("SignalR negotiate returned no connection token.")
+        print(f"SignalR negotiate: {status}")
+
+        for queue in ("TelegramMessageCreated", "GroupRegistration"):
+            def consumers(queue=queue):
+                status, body = call(
+                    "GET",
+                    f"{RABBIT}/api/queues/%2F/{urllib.parse.quote(queue)}",
+                    headers=rabbit_headers,
+                )
+                return int(json.loads(body).get("consumers", 0))
+            count = wait_for(f"RabbitMQ consumer on {queue}", lambda: consumers() > 0)
+            print(f"RabbitMQ {queue} consumers: {consumers()}")
+
+        now = int(time.time())
+        chat_id = -(1_000_000_000_000 + int(RUN_ID[:12], 16) % 1_000_000_000_000)
+        base_update = 1_000_000_000 + int(RUN_ID[:8], 16) % 900_000_000
+        group_title = f"Smoke group {RUN_ID}"
+
+        chat_shared = {
+            "update_id": base_update,
+            "message": {
+                "message_id": 1,
+                "date": now,
+                "from": telegram_user(),
+                "chat": {"id": MANAGER_ID, "type": "private", "first_name": "Smoke"},
+                "chat_shared": {
+                    "request_id": 1,
+                    "chat_id": chat_id,
+                    "title": group_title,
+                    "username": "smoke_group",
+                },
+            },
+        }
+        status, _ = call(
+            "POST",
+            f"{INGESTION}/api/telegram/webhook",
+            headers={"X-Telegram-Bot-Api-Secret-Token": WEBHOOK_SECRET},
+            payload=chat_shared,
+        )
+        print(f"Ingestion chat_shared webhook: {status}")
+
+        def group_visible():
+            status, body = call("GET", f"{DASHBOARD}/api/groups", headers=auth_headers)
+            return any(item.get("title") == group_title for item in json.loads(body))
+        wait_for("group registration in Dashboard", group_visible)
+        print("Dashboard group registration: visible")
+
+        text = f"Smoke task {RUN_ID}"
+        message = {
+            "update_id": base_update + 1,
+            "message": {
+                "message_id": 2,
+                "date": now,
+                "from": telegram_user(),
+                "chat": {
+                    "id": chat_id,
+                    "type": "supergroup",
+                    "title": group_title,
+                    "username": "smoke_group",
+                },
+                "text": text,
+            },
+        }
+        status, _ = call(
+            "POST",
+            f"{INGESTION}/api/telegram/webhook",
+            headers={"X-Telegram-Bot-Api-Secret-Token": WEBHOOK_SECRET},
+            payload=message,
+        )
+        print(f"Ingestion synthetic message webhook: {status}")
+
+        def digest_visible():
+            status, body = call(
+                "GET",
+                f"{DASHBOARD}/api/groups/{chat_id}/digest",
+                headers=auth_headers,
+                expected=(200, 404),
+            )
+            return status == 200 and RUN_ID in body.decode("utf-8")
+        wait_for("synthetic task in Dashboard digest", digest_visible)
+        print("Dashboard digest contains synthetic task")
+        print("Smoke PASS: frontend, auth, SignalR, RabbitMQ consumers, synthetic processing and digest")
+
+
+    if __name__ == "__main__":
+        main()
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: k8s-smoke
+  labels:
+    teammemory.io/stage: smoke
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app: k8s-smoke
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      containers:
+        - name: smoke
+          image: python:3.12-alpine
+          command: ["python", "/app/smoke.py"]
+          env:
+            - name: DASHBOARD_URL
+              value: http://dashboard:8080
+            - name: INGESTION_URL
+              value: http://ingestion:8080
+            - name: FRONTEND_URL
+              value: http://frontend:80
+            - name: RABBITMQ_MANAGEMENT_URL
+              value: http://rabbitmq:15672
+            - name: TELEGRAM_BOT_TOKEN
+              valueFrom:
+                secretKeyRef: {name: teammemory-secrets, key: TELEGRAM_BOT_TOKEN}
+            - name: TELEGRAM_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef: {name: teammemory-secrets, key: TelegramWebhook__SecretToken}
+            - name: RABBITMQ_USER
+              valueFrom:
+                secretKeyRef: {name: teammemory-secrets, key: RABBITMQ_DEFAULT_USER}
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: teammemory-secrets, key: RABBITMQ_DEFAULT_PASS}
+          envFrom:
+            - configMapRef:
+                name: smoke-run
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - name: script
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: smoke-script
