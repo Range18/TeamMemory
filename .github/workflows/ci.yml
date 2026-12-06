@@ -140,10 +140,38 @@ jobs:
           cache-from: type=gha,scope=ci-${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=ci-${{ matrix.name }}
 
+  kubernetes:
+    name: kubernetes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.31.0
+
+      - name: Install kubeconform
+        run: |
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz \
+            | tar -xz
+          sudo mv kubeconform /usr/local/bin/kubeconform
+
+      - name: Render overlays
+        run: |
+          set -euo pipefail
+          kubectl kustomize deploy/k8s/overlays/cd-test > /tmp/cd-test.yaml
+          kubectl kustomize deploy/k8s/overlays/production > /tmp/production.yaml
+
+      - name: Validate Kubernetes schemas
+        run: kubeconform -strict -summary -ignore-missing-schemas /tmp/cd-test.yaml /tmp/production.yaml
+
+      - name: Test release gate and deployment scripts
+        run: python -m unittest discover -s deploy/tests -v
+
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [backend, frontend, docker, quality]
+    needs: [backend, frontend, docker, quality, kubernetes]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results
@@ -152,3 +180,4 @@ jobs:
           test "${{ needs.frontend.result }}" = "success"
           test "${{ needs.docker.result }}" = "success"
           test "${{ needs.quality.result }}" = "success"
+          test "${{ needs.kubernetes.result }}" = "success"

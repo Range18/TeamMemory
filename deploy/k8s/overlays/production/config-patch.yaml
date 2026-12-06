@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: teammemory-config
+data:
+  Telegram__SourceInstance: yandex-cloud
+  APP_DOMAIN: 81-26-181-247.sslip.io
+  WEBHOOK_BASE_URL: https://81-26-181-247.sslip.io
