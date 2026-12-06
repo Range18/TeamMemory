@@ -3,6 +3,8 @@ import sys
 import unittest
 from pathlib import Path
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from deploy.k8s import release
@@ -68,6 +70,26 @@ class ManifestTests(unittest.TestCase):
             release.cleanup_temp(temp)
         for service in release.SERVICES:
             self.assertIn(f"image: ghcr.io/range18/teammemory-{service}:v1.2.3", output)
+
+    def test_production_caddy_config_is_in_edge_stage(self):
+        output = render(ROOT / "deploy/k8s/overlays/production")
+        documents = [document for document in yaml.safe_load_all(output) if document]
+        config = next(
+            document for document in documents
+            if document.get("kind") == "ConfigMap" and document.get("metadata", {}).get("name", "").startswith("caddy-config-")
+        )
+        self.assertEqual(config["metadata"]["labels"]["teammemory.io/stage"], "edge")
+
+    def test_production_caddy_uses_tcp_readiness_probe(self):
+        output = render(ROOT / "deploy/k8s/overlays/production")
+        documents = [document for document in yaml.safe_load_all(output) if document]
+        caddy = next(
+            document for document in documents
+            if document.get("kind") == "Deployment" and document.get("metadata", {}).get("name") == "caddy"
+        )
+        probe = caddy["spec"]["template"]["spec"]["containers"][0]["readinessProbe"]
+        self.assertIn("tcpSocket", probe)
+        self.assertNotIn("httpGet", probe)
 
     def test_invalid_digest_is_rejected(self):
         with self.assertRaises(release.DeploymentError):
