@@ -1,9 +1,13 @@
-# Демо в Yandex Cloud: запуск, остановка, обновление
+# Yandex Cloud: k3s, GitHub runner и production
+
+Production TeamMemory работает на одной VM в Yandex Cloud под управлением
+**k3s**. Minikube не используется: регламент допускает «minikube или Yandex
+Cloud», а production размещён в Yandex Cloud.
 
 ## Ресурсы
 
 | Ресурс | Значение |
-|---|---|
+| --- | --- |
 | VM | `teammemory-demo` |
 | Зона | `ru-central1-d` |
 | Публичный IP | `81.26.181.247` (статический) |
@@ -11,174 +15,181 @@
 | Webhook | `https://teammemory-webhook.grishuna0806.workers.dev/webhook` |
 | SSH | `ssh -i ~/.ssh/id_ed25519 yc-user@81.26.181.247` |
 | Security group | `teammemory-sg` (22, 80, 443, egress any) |
-| Диск | 20 GB network-HDD |
-| RAM / CPU | 4 GB / 2 vCPU |
+| Диск | 40 GB network-HDD |
+| RAM / CPU | 8 GB / 4 vCPU, 100% core fraction |
 
-Код на VM: `/home/yc-user/TeamMemory`. Release-workflow оставляет репозиторий
-на теге `vX.Y.Z` (detached); вручную на другую ветку не переключайте.
-Секреты: `/home/yc-user/TeamMemory/.env.production` (права `600`).
+Квоты `compute.instanceCores.count.ru-central1-d` и
+`compute.hddDisks.size.ru-central1-d` были увеличены через Yandex Quota Manager.
+Если создаётся новая VM в другом облаке, квоты нужно запросить отдельно.
 
-## Остановить на ночь
+## Схема
 
-```powershell
+```text
+Telegram -> Cloudflare Worker -> https://81-26-181-247.sslip.io/api/telegram/webhook
+                                     |
+                                   Caddy (hostPort 80/443)
+                                   /      |        \
+                              frontend  dashboard  ingestion
+                                           |           |
+                                        RabbitMQ <-----+
+                                           |
+                                        analytics -> PostgreSQL
+```
+
+Caddy работает как Deployment с `hostPort` 80/443. Traefik и servicelb в k3s
+отключены, чтобы не занимать эти порты. TLS-сертификат Caddy хранит в PVC
+`caddy-data`.
+
+## 1. Подготовка VM
+
+```bash
+sudo apt-get update
+sudo apt-get install -y curl ca-certificates
+```
+
+Проверить диск после увеличения:
+
+```bash
+lsblk
+df -h /
+```
+
+Если root-раздел не вырос автоматически, расширить его средствами
+`growpart`/`resize2fs` для используемой ФС.
+
+## 2. Установка k3s
+
+```bash
+curl -sfL https://get.k3s.io | \
+  sudo INSTALL_K3S_EXEC="--disable traefik --disable servicelb" sh -
+```
+
+Проверка:
+
+```bash
+sudo k3s kubectl get nodes
+sudo k3s kubectl get storageclass
+```
+
+Должен быть `local-path` (или другой default StorageClass). Kubeconfig:
+`/etc/rancher/k3s/k3s.yaml`.
+
+Не открывайте 6443 в интернет. Self-hosted runner работает на этой же VM и
+использует локальный kubeconfig.
+
+## 3. GitHub self-hosted runner
+
+Создать отдельного пользователя, например `gh-runner`. Установить runner по
+инструкции GitHub (Settings → Actions → Runners → New self-hosted runner) с
+метками:
+
+```text
+self-hosted, linux, x64, teammemory-k8s
+```
+
+Runner нужен только для production deploy. PR из форков на нём не запускаются.
+Docker socket ему не нужен. Kubeconfig:
+
+```bash
+sudo install -d -o gh-runner -g gh-runner -m 700 /home/gh-runner/.kube
+sudo install -o gh-runner -g gh-runner -m 600 \
+  /etc/rancher/k3s/k3s.yaml /home/gh-runner/.kube/config
+```
+
+Затем kubeconfig нужно положить в GitHub Secret `K8S_KUBECONFIG` (содержимое
+файла, не путь). Workflow пишет его во временный файл и удаляет после job.
+
+## 4. Секреты
+
+Скопировать шаблон вне Git:
+
+```bash
+install -d -m 700 .local
+cp deploy/k8s/secret.env.example .local/k8s.env
+chmod 600 .local/k8s.env
+```
+
+Заполнить:
+
+- `POSTGRES_USER`, `POSTGRES_PASSWORD`;
+- `RABBITMQ_DEFAULT_USER`, `RABBITMQ_DEFAULT_PASS`, `RABBITMQ_ERLANG_COOKIE`;
+- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`;
+- `LLM_API_KEY`;
+- `ACME_EMAIL`.
+
+Создать namespace и Secret:
+
+```bash
+kubectl apply -f deploy/k8s/overlays/production/namespace.yaml
+kubectl -n teammemory create secret generic teammemory-secrets \
+  --from-env-file=.local/k8s.env
+```
+
+Если GHCR-образы приватные, создать `ghcr-pull` Secret или добавить GitHub
+Secret `GHCR_TOKEN` с правом `read:packages`.
+
+## 5. Переезд с Docker Compose
+
+1. Сделать backup PostgreSQL:
+   ```bash
+   mkdir -p backups/$(date -u +%Y%m%dT%H%M%SZ)
+   docker compose --env-file .env.production -f docker-compose.production.yml \
+     exec -T postgres pg_dump -U "$POSTGRES_USER" -d analytics -Fc > backups/.../analytics.dump
+   ```
+2. Остановить Compose:
+   ```bash
+   sudo docker compose --env-file .env.production -f docker-compose.production.yml down
+   ```
+3. Запустить production deploy из GitHub Release.
+4. После успешного smoke и проверки данных старые volumes можно удалить.
+
+Новая K8s-база начинает с чистой схемы. Старые данные остаются в backup и
+Docker volumes до момента, когда вы явно решите их удалить.
+
+## 6. Telegram и DNS
+
+- A-запись `81-26-181-247.sslip.io` уже указывает на статический IP.
+- Cloudflare Worker продолжает принимать Telegram webhook и передавать его на
+  `/api/telegram/webhook`.
+- Dashboard в production получает `hostAliases` для `api.telegram.org`
+  (`149.154.167.220`), потому что с VM прямой DNS Telegram Bot API не работает.
+- Webhook регистрируется вручную, как и раньше:
+  ```bash
+  kubectl -n teammemory exec deployment/ingestion -- \
+    dotnet IngestionService.dll --register-telegram-webhook
+  ```
+
+## 7. Проверка
+
+```bash
+kubectl -n teammemory get pods,deployments,statefulsets,jobs,svc,pvc
+kubectl -n teammemory exec rabbitmq-0 -- \
+  rabbitmqctl -q list_queues name consumers messages_ready
+curl -fsS https://81-26-181-247.sslip.io/health
+```
+
+Smoke и rollback выполняются автоматически в Release workflow. Ручной запуск:
+
+```bash
+python deploy/k8s/release.py smoke --mode cd-test --context k3d-teammemory-cd
+python deploy/k8s/release.py rollback --mode production
+```
+
+## 8. Логи и диагностика
+
+```bash
+kubectl -n teammemory logs deployment/ingestion --tail=200
+kubectl -n teammemory logs deployment/analytics --tail=200
+kubectl -n teammemory logs deployment/dashboard --tail=200
+kubectl -n teammemory logs deployment/caddy --tail=200
+kubectl -n teammemory get events --sort-by=.lastTimestamp
+```
+
+## 9. Остановка на ночь
+
+```bash
 yc compute instance stop --name teammemory-demo
 ```
 
-Останавливаются CPU и RAM. Диск и статический IP продолжают тарифицироваться
-(это небольшая сумма, но IP нужен, чтобы не изменился домен).
-
-Проверить статус:
-
-```powershell
-yc compute instance get --name teammemory-demo
-```
-
-## Запустить перед показом
-
-```powershell
-yc compute instance start --name teammemory-demo
-```
-
-Дождаться `status: RUNNING` и проверить сервисы:
-
-```powershell
-ssh -i ~/.ssh/id_ed25519 yc-user@81.26.181.247 `
-  "cd ~/TeamMemory && sudo docker compose --env-file .env.production -f docker-compose.production.yml ps"
-```
-
-Проверить HTTPS:
-
-```powershell
-curl.exe https://81-26-181-247.sslip.io/health
-```
-
-Если webhook накопились старые сообщения, сбросить очередь и зарегистрировать заново:
-
-```powershell
-$token = ((Get-Content .env | Where-Object { $_ -match '^\s*TELEGRAM_BOT_TOKEN\s*=' }) -split '=',2)[1].Trim()
-Invoke-RestMethod "https://api.telegram.org/bot$token/deleteWebhook?drop_pending_updates=true"
-ssh -i ~/.ssh/id_ed25519 yc-user@81.26.181.247 `
-  "cd ~/TeamMemory && sudo docker compose --env-file .env.production -f docker-compose.production.yml run --rm --no-deps ingestion --register-telegram-webhook"
-```
-
-Открыть Mini App: личный чат с `@team_memory_bot` → кнопка меню «Открыть».
-
-## Webhook через Cloudflare Worker
-
-Сеть, в которой развёрнута VM, не пропускает входящие соединения от Telegram
-(`getWebhookInfo` показывает `Connection timed out`). Поэтому webhook идёт через
-Cloudflare Worker:
-
-```text
-Telegram -> https://teammemory-webhook.grishuna0806.workers.dev/webhook
-         -> https://81-26-181-247.sslip.io/api/telegram/webhook
-         -> Ingestion
-```
-
-Worker уже развёрнут и работает; его исходник в репозитории не хранится.
-Worker публичный, но VM проверяет `X-Telegram-Bot-Api-Secret-Token`, поэтому
-запрос без секрета получает `401`.
-
-Преимущество: URL Worker не меняется при остановке/запуске VM. После старта VM
-webhook уже настроен и перерегистрация не нужна.
-
-Если Telegram накопил старые обновления за время простоя, сбросьте очередь
-с любой машины, у которой есть доступ к `api.telegram.org` (например, с телефона
-через VPN):
-
-```powershell
-$token = ((Get-Content .env | Where-Object { $_ -match '^\s*TELEGRAM_BOT_TOKEN\s*=' }) -split '=',2)[1].Trim()
-curl.exe -X POST "https://api.telegram.org/bot$token/deleteWebhook?drop_pending_updates=true"
-```
-
-Затем заново установить webhook на Worker (URL и секрет — из `.env.production`).
-Сервер `fkb` для работы демо не используется.
-
-## Исходящие вызовы Bot API
-
-С VM не открывается `api.telegram.org` по адресу, который отдаёт DNS
-(`149.154.166.110`). Поэтому `docker-compose.release.yml` добавляет контейнеру
-dashboard запись `api.telegram.org → 149.154.167.220` через `extra_hosts`:
-этот адрес доступен и отвечает на Bot API, благодаря чему работает подготовка
-`request_chat`-кнопки в Mini App. Если Telegram сменит адрес, задайте новый
-в `TELEGRAM_API_IP` в `.env.production`.
-
-Проверка из контейнера:
-
-```bash
-sudo docker compose --env-file .env.production \
-  -f docker-compose.production.yml -f docker-compose.release.yml \
-  exec -T dashboard curl -4 -sS -I https://api.telegram.org/ | head -n 1
-```
-
-Ожидаемый ответ — `HTTP/2 302`.
-
-## Логи и диагностика
-
-```powershell
-ssh -i ~/.ssh/id_ed25519 yc-user@81.26.181.247 `
-  "cd ~/TeamMemory && sudo docker compose --env-file .env.production -f docker-compose.production.yml logs -f dashboard analytics ingestion proxy"
-```
-
-## Живые логи в tmux
-
-`tmux` переживает обрыв SSH: лог-процессы остаются на VM. Запуск сессии:
-
-```bash
-cd ~/TeamMemory
-bash deploy/vm-start-logs.sh
-tmux attach -t logs
-```
-
-Внутри три панели:
-
-- `ingestion` — входящие сообщения и `EventId`;
-- `analytics` — получение события, вызов LLM и `Applied batch`;
-- `dashboard` — `Received NewTaskReported`.
-
-Полезные клавиши: `Ctrl+B`, затем `d` — отцепиться; `Ctrl+B` + стрелки — переключение панелей.
-
-После обрыва SSH:
-
-```bash
-ssh -i ~/.ssh/id_ed25519 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 yc-user@81.26.181.247
-tmux attach -t logs
-```
-
-Если VM перезагружалась, tmux-сессия пропадает; запустите `bash deploy/vm-start-logs.sh` заново.
-
-Закрыть сессию: `tmux kill-session -t logs`.
-
-## Обновить код
-
-Релизы деплоятся автоматически через GitHub Actions (`.github/workflows/release.yml`).
-Команда ниже — для ручного обновления без создания релиза.
-
-```powershell
-ssh -i ~/.ssh/id_ed25519 yc-user@81.26.181.247 `
-  "cd ~/TeamMemory && git pull && sudo env COMPOSE_PARALLEL_LIMIT=1 COMPOSE_BAKE=false docker compose --env-file .env.production -f docker-compose.production.yml build && sudo docker compose --env-file .env.production -f docker-compose.production.yml up -d"
-```
-
-## Полностью удалить
-
-Удаление VM вместе с диском, затем IP и security group:
-
-```powershell
-yc compute instance delete --name teammemory-demo
-yc vpc address delete --name teammemory-ip
-yc vpc security-group delete --name teammemory-sg
-```
-
-После удаления статического IP домен `81-26-181-247.sslip.io` перестанет работать.
-
-## Стоимость
-
-- `stop` экономит CPU/RAM; диск и IP остаются в тарифе.
-- Для минимальной стоимости после показа можно удалить VM, IP и security group.
-- Если нужно пересобрать образы, временно поднимите долю CPU:
-
-```powershell
-yc compute instance update --name teammemory-demo --core-fraction 100
-# после сборки
-yc compute instance update --name teammemory-demo --core-fraction 20
-```
+Останавливаются CPU/RAM; диск и статический IP продолжают тарифицироваться.
+После `start` k3s и runner поднимаются автоматически как systemd-сервисы.
