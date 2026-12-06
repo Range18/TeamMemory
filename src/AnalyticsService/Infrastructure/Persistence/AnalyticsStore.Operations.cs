@@ -37,20 +37,41 @@ public sealed partial class AnalyticsStore
         var now = DateTimeOffset.UtcNow;
         var batches = await db.AnalysisBatches.AsNoTracking().Where(b => b.Status != "applied" && b.Status != "skipped")
             .OrderBy(b => b.CreatedAt).ThenBy(b => b.Sequence)
-            .Select(b => new { b.Id, b.TeamId, b.SourceInstance, b.ChatId, b.ThreadId, b.Status,
-                b.Revision, b.Attempts, b.Error, b.CreatedAt, b.Sequence, b.NextAttemptAt }).Take(1000).ToArrayAsync(ct);
+            .Select(b => new
+            {
+                b.Id,
+                b.TeamId,
+                b.SourceInstance,
+                b.ChatId,
+                b.ThreadId,
+                b.Status,
+                b.Revision,
+                b.Attempts,
+                b.Error,
+                b.CreatedAt,
+                b.Sequence,
+                b.NextAttemptAt
+            }).Take(1000).ToArrayAsync(ct);
         var queues = batches.GroupBy(b => new { b.TeamId, b.SourceInstance, b.ChatId, b.ThreadId }).Select(g => new
         {
-            Key = g.Key, HeadBatchId = g.First().Id,
+            Key = g.Key,
+            HeadBatchId = g.First().Id,
             Blocked = g.First().Status is "failed" or "needs_review" || g.First().NextAttemptAt > now,
-            Reason = g.First().Error, WaitingBatches = g.Count() - 1
+            Reason = g.First().Error,
+            WaitingBatches = g.Count() - 1
         }).ToArray();
         var outbox = await db.OutboxMessages.AsNoTracking().Where(o => o.PublishedAt == null)
             .OrderBy(o => o.CreatedAt).Select(o => (DateTimeOffset?)o.CreatedAt).FirstOrDefaultAsync(ct);
         var counts = await db.AnalysisBatches.AsNoTracking().GroupBy(b => b.Status)
             .Select(g => new { Status = g.Key, Count = g.Count(), Attempts = g.Sum(b => b.Attempts) }).ToArrayAsync(ct);
-        return new { Batches = batches, Queues = queues, StatusCounts = counts, OldestBatchAgeSeconds = batches.Length == 0 ? 0 : (now - batches[0].CreatedAt).TotalSeconds,
-            OldestOutboxAgeSeconds = outbox == null ? 0 : (now - outbox.Value).TotalSeconds };
+        return new
+        {
+            Batches = batches,
+            Queues = queues,
+            StatusCounts = counts,
+            OldestBatchAgeSeconds = batches.Length == 0 ? 0 : (now - batches[0].CreatedAt).TotalSeconds,
+            OldestOutboxAgeSeconds = outbox == null ? 0 : (now - outbox.Value).TotalSeconds
+        };
     }
 
     public async Task Decide(Guid id, string action, string reason, AnalysisResult? corrected, CancellationToken ct)
@@ -93,8 +114,12 @@ public sealed partial class AnalyticsStore
     private static void Archive(AnalyticsDbContext db, AnalysisBatch batch, string action, string reason) =>
         db.AnalysisRevisions.Add(new AnalysisRevision
         {
-            BatchId = batch.Id, Revision = batch.Revision, Action = action, Reason = reason,
+            BatchId = batch.Id,
+            Revision = batch.Revision,
+            Action = action,
+            Reason = reason,
             Actor = Environment.UserName,
-            Input = batch.Input, Result = batch.Result
+            Input = batch.Input,
+            Result = batch.Result
         });
 }

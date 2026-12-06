@@ -24,8 +24,13 @@ internal static class TraceContextChecks
             ?? throw new Exception("Could not start test activity.");
         var message = new TelegramMessageCreated
         {
-            Source = "telegram", CorrelationId = "trace-check", ChatId = -1999, MessageId = 1,
-            SenderId = 7, SenderUsername = "dev", Text = "Trace context check"
+            Source = "telegram",
+            CorrelationId = "trace-check",
+            ChatId = -1999,
+            MessageId = 1,
+            SenderId = 7,
+            SenderUsername = "dev",
+            Text = "Trace context check"
         };
         await store.Accept(message, ct);
 

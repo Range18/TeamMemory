@@ -116,7 +116,9 @@ async Task CheckReplyBatches()
     await using var db = factory.CreateDbContext();
     var created = TaskChangeApplier.Apply(first, new AnalysisResult
     {
-        SchemaVersion = 1, Ambiguities = [], Changes = [new()
+        SchemaVersion = 1,
+        Ambiguities = [],
+        Changes = [new()
         {
             ChangeRef = "create", Action = "create_task", NewTaskRef = "auth", EmployeeId = 8,
             Title = "Fix authentication", EvidenceEventIds = [original.EventId], Confidence = 1
@@ -126,7 +128,10 @@ async Task CheckReplyBatches()
     var taskId = created.Tasks.Single().Id;
     var reply = Message(11) with
     {
-        ChatId = chat, SenderId = 9, Text = "Checked, done", ReplyToMessageId = 10,
+        ChatId = chat,
+        SenderId = 9,
+        Text = "Checked, done",
+        ReplyToMessageId = 10,
         OccurredAt = started.AddMinutes(1),
         ReplyToMessage = new() { ChatId = chat, MessageId = 10, Text = "Snapshot must not overwrite stored text" }
     };
@@ -143,7 +148,9 @@ async Task CheckReplyBatches()
         "Duplicate reply delivery was not deduplicated.");
     var update = TaskChangeApplier.Apply(second, new AnalysisResult
     {
-        SchemaVersion = 1, Ambiguities = [], Changes = [new()
+        SchemaVersion = 1,
+        Ambiguities = [],
+        Changes = [new()
         {
             ChangeRef = "done", Action = "set_status", TaskId = taskId, Status = "done",
             EvidenceEventIds = [reply.EventId], Confidence = 1
@@ -159,7 +166,9 @@ async Task CheckReplyBatches()
 
     var fallback = await InputFor(reply with
     {
-        EventId = Guid.NewGuid(), MessageId = 13, ReplyToMessageId = 77,
+        EventId = Guid.NewGuid(),
+        MessageId = 13,
+        ReplyToMessageId = 77,
         ReplyToMessage = new() { ChatId = chat, MessageId = 77, Text = "Unseen original", SenderId = 8 }
     });
     Assert(fallback.ContextMessages.Single(c => c.MessageId == 77) is { Text: "Unseen original", EventId: null, ContentUnavailable: false },
@@ -178,7 +187,9 @@ async Task CheckReplyBatches()
         await using var context = factory.CreateDbContext();
         var batch = new AnalysisBatch
         {
-            TeamId = chat.ToString(), SourceInstance = "default", ChatId = chat,
+            TeamId = chat.ToString(),
+            SourceInstance = "default",
+            ChatId = chat,
             CreatedAt = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero)
         };
         context.AnalysisBatches.Add(batch);

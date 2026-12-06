@@ -7,8 +7,18 @@ internal static class TelegramDeliveryChecks
 {
     public static async Task Run()
     {
-        var update = new Update { Id = 123, Message = new Message { Id = 1, Chat = new Chat { Id = -100 },
-            From = new User { Id = 7, FirstName = "dev" }, Text = "Update", Date = DateTime.UtcNow } };
+        var update = new Update
+        {
+            Id = 123,
+            Message = new Message
+            {
+                Id = 1,
+                Chat = new Chat { Id = -100 },
+                From = new User { Id = 7, FirstName = "dev" },
+                Text = "Update",
+                Date = DateTime.UtcNow
+            }
+        };
         var endpoint = DispatchProxy.Create<IPublishEndpoint, PublishEndpointProbe>();
         var probe = (PublishEndpointProbe)endpoint;
         var pending = TelegramWebhookPublisher.Publish(update, "bot-a", endpoint, CancellationToken.None);

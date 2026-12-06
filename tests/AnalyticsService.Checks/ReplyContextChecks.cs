@@ -71,7 +71,9 @@ internal static class ReplyContextChecks
         {
             TaskChangeApplier.Apply(input, new AnalysisResult
             {
-                SchemaVersion = 1, Ambiguities = [], Changes = [new()
+                SchemaVersion = 1,
+                Ambiguities = [],
+                Changes = [new()
                 {
                     Action = "create_task", ChangeRef = "old", NewTaskRef = "new", EmployeeId = 7,
                     Title = "Duplicated", Confidence = 1, EvidenceEventIds = [original.EventId]
@@ -88,15 +90,29 @@ internal static class ReplyContextChecks
     {
         var message = new TelegramMessageCreated
         {
-            Source = "telegram", SourceInstance = source, CorrelationId = "reply-check",
-            ChatId = chatId, MessageId = id, SenderId = 7, SenderUsername = "dev", Text = "Stored original",
-            ReplyToMessageId = replyId, ReplyToMessage = snapshot
+            Source = "telegram",
+            SourceInstance = source,
+            CorrelationId = "reply-check",
+            ChatId = chatId,
+            MessageId = id,
+            SenderId = 7,
+            SenderUsername = "dev",
+            Text = "Stored original",
+            ReplyToMessageId = replyId,
+            ReplyToMessage = snapshot
         };
         return new InboxEvent
         {
-            EventId = message.EventId, SourceInstance = source, ChatId = chatId, MessageId = id,
-            TeamId = team, EmployeeId = 7, Author = "dev", Text = message.Text,
-            OccurredAt = message.OccurredAt, Payload = JsonSerializer.Serialize(message)
+            EventId = message.EventId,
+            SourceInstance = source,
+            ChatId = chatId,
+            MessageId = id,
+            TeamId = team,
+            EmployeeId = 7,
+            Author = "dev",
+            Text = message.Text,
+            OccurredAt = message.OccurredAt,
+            Payload = JsonSerializer.Serialize(message)
         };
     }
 

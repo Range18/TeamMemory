@@ -1,4 +1,4 @@
-﻿using Shared.Contracts.Analytics;
+using Shared.Contracts.Analytics;
 
 namespace AnalyticsService.Analysis;
 
@@ -52,9 +52,15 @@ public static class TaskChangeApplier
             if (input.Tasks.Any(t => t.Id == task.Id))
                 events.Add(new TaskUpdated
                 {
-                    Source = "analytics", CorrelationId = input.BatchId.ToString(), TeamId = input.TeamId,
-                    TaskId = task.Id, Title = task.Title, EmployeeId = task.EmployeeId, Version = task.Version,
-                    Status = task.Status, Description = UpdateDescription(appliedChanges, task.Id),
+                    Source = "analytics",
+                    CorrelationId = input.BatchId.ToString(),
+                    TeamId = input.TeamId,
+                    TaskId = task.Id,
+                    Title = task.Title,
+                    EmployeeId = task.EmployeeId,
+                    Version = task.Version,
+                    Status = task.Status,
+                    Description = UpdateDescription(appliedChanges, task.Id),
                     EvidenceEventIds = appliedChanges.Where(c => c.Task.Id == task.Id)
                         .SelectMany(c => c.Change.EvidenceEventIds).Distinct().ToArray()
                 });

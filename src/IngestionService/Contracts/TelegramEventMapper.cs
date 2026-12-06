@@ -26,19 +26,38 @@ public static class TelegramEventMapper
         if (update.EditedMessage is not null)
             return new TelegramMessageEdited
             {
-                EventId = eventId, Source = "telegram", SourceInstance = sourceInstance, CorrelationId = eventId.ToString(),
-                ChatId = message.Chat.Id, MessageId = message.MessageId, SenderId = message.From.Id,
-                EditedByUsername = author, SenderAliases = aliases, NewText = message.Text ?? message.Caption!, ThreadId = message.MessageThreadId,
-                ReplyToMessageId = message.ReplyToMessage?.MessageId, ReplyToMessage = TelegramReplyMapper.FromMessage(message.ReplyToMessage),
-                OriginalOccurredAt = date, SourceUpdateId = update.Id,
+                EventId = eventId,
+                Source = "telegram",
+                SourceInstance = sourceInstance,
+                CorrelationId = eventId.ToString(),
+                ChatId = message.Chat.Id,
+                MessageId = message.MessageId,
+                SenderId = message.From.Id,
+                EditedByUsername = author,
+                SenderAliases = aliases,
+                NewText = message.Text ?? message.Caption!,
+                ThreadId = message.MessageThreadId,
+                ReplyToMessageId = message.ReplyToMessage?.MessageId,
+                ReplyToMessage = TelegramReplyMapper.FromMessage(message.ReplyToMessage),
+                OriginalOccurredAt = date,
+                SourceUpdateId = update.Id,
                 OccurredAt = new DateTimeOffset(DateTime.SpecifyKind(message.EditDate ?? message.Date, DateTimeKind.Utc))
             };
         return new TelegramMessageCreated
         {
-            EventId = eventId, Source = "telegram", SourceInstance = sourceInstance, CorrelationId = eventId.ToString(),
-            ChatId = message.Chat.Id, MessageId = message.MessageId, SenderId = message.From.Id,
-            SenderUsername = author, SenderAliases = aliases, Text = message.Text ?? message.Caption!, ThreadId = message.MessageThreadId,
-            ReplyToMessageId = message.ReplyToMessage?.MessageId, ReplyToMessage = TelegramReplyMapper.FromMessage(message.ReplyToMessage),
+            EventId = eventId,
+            Source = "telegram",
+            SourceInstance = sourceInstance,
+            CorrelationId = eventId.ToString(),
+            ChatId = message.Chat.Id,
+            MessageId = message.MessageId,
+            SenderId = message.From.Id,
+            SenderUsername = author,
+            SenderAliases = aliases,
+            Text = message.Text ?? message.Caption!,
+            ThreadId = message.MessageThreadId,
+            ReplyToMessageId = message.ReplyToMessage?.MessageId,
+            ReplyToMessage = TelegramReplyMapper.FromMessage(message.ReplyToMessage),
             OccurredAt = date
         };
     }

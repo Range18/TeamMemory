@@ -74,8 +74,16 @@ internal static class PersistenceCompatibilityChecks
             await db.Database.EnsureCreatedAsync();
             var message = new TaskUpdated
             {
-                Source = "analytics", CorrelationId = "dashboard", TeamId = "-100", TaskId = Guid.NewGuid(),
-                Title = "Authentication", EmployeeId = 7, Description = "done", EvidenceEventIds = [Guid.NewGuid()], Version = 2, Status = "done"
+                Source = "analytics",
+                CorrelationId = "dashboard",
+                TeamId = "-100",
+                TaskId = Guid.NewGuid(),
+                Title = "Authentication",
+                EmployeeId = 7,
+                Description = "done",
+                EvidenceEventIds = [Guid.NewGuid()],
+                Version = 2,
+                Status = "done"
             };
             var inbox = new AnalyticsEventInbox(db, TimeProvider.System, NullLogger<AnalyticsEventInbox>.Instance);
             await inbox.Save(message, CancellationToken.None);

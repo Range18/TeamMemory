@@ -118,8 +118,14 @@ internal static class DeliveryScenarioChecks
             var original = Message(-1004, 1) with { OccurredAt = DateTimeOffset.UtcNow.AddMinutes(-2) };
             var edit = new TelegramMessageEdited
             {
-                Source = "telegram", CorrelationId = "edit", ChatId = -1004, MessageId = 1, SenderId = 7,
-                EditedByUsername = "dev", NewText = "Latest text", OccurredAt = original.OccurredAt.AddMinutes(1)
+                Source = "telegram",
+                CorrelationId = "edit",
+                ChatId = -1004,
+                MessageId = 1,
+                SenderId = 7,
+                EditedByUsername = "dev",
+                NewText = "Latest text",
+                OccurredAt = original.OccurredAt.AddMinutes(1)
             };
             await store.AcceptEdit(edit, ct);
             await store.Accept(original, ct);
@@ -288,12 +294,19 @@ internal static class DeliveryScenarioChecks
 
     private static TelegramMessageCreated Message(long chat, long id) => new()
     {
-        Source = "telegram", CorrelationId = "delivery-check", ChatId = chat, MessageId = id,
-        SenderId = 7, SenderUsername = "dev", Text = "Work update"
+        Source = "telegram",
+        CorrelationId = "delivery-check",
+        ChatId = chat,
+        MessageId = id,
+        SenderId = 7,
+        SenderUsername = "dev",
+        Text = "Work update"
     };
     private static AnalysisResult Creation(AnalysisInput input) => new()
     {
-        SchemaVersion = 1, Ambiguities = [], Changes = [new()
+        SchemaVersion = 1,
+        Ambiguities = [],
+        Changes = [new()
         {
             ChangeRef = "create", Action = "create_task", NewTaskRef = "new", EmployeeId = input.Messages[0].EmployeeId,
             Title = "Task", Confidence = 1, EvidenceEventIds = [input.Messages[0].EventId]
@@ -301,7 +314,9 @@ internal static class DeliveryScenarioChecks
     };
     private static AnalysisResult Completion(AnalysisInput input) => new()
     {
-        SchemaVersion = 1, Ambiguities = [], Changes = [new()
+        SchemaVersion = 1,
+        Ambiguities = [],
+        Changes = [new()
         {
             ChangeRef = "done", Action = "set_status", TaskId = input.Tasks[0].Id, Status = "done",
             Confidence = 1, EvidenceEventIds = [input.Messages[0].EventId]

@@ -44,7 +44,9 @@ internal static class MetricsChecks
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
-            EnvironmentName = "Production", ContentRootPath = AppContext.BaseDirectory, Args = []
+            EnvironmentName = "Production",
+            ContentRootPath = AppContext.BaseDirectory,
+            Args = []
         });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
@@ -116,8 +118,13 @@ internal static class MetricsChecks
         {
             var message = new TelegramMessageCreated
             {
-                Source = "telegram", CorrelationId = "metrics-check", ChatId = chat - index,
-                MessageId = 1, SenderId = 7, SenderUsername = "synthetic", Text = "Metrics fixture"
+                Source = "telegram",
+                CorrelationId = "metrics-check",
+                ChatId = chat - index,
+                MessageId = 1,
+                SenderId = 7,
+                SenderUsername = "synthetic",
+                Text = "Metrics fixture"
             };
             await store.Accept(message, CancellationToken.None);
             await store.BuildBatches(db, CancellationToken.None);
