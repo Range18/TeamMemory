@@ -34,12 +34,11 @@ ssh -L 9090:127.0.0.1:9090 user@vm-host
 В Kubernetes Prometheus получает внутренние ClusterIP Services, включая новый Service Analytics. Доступ к UI:
 
 ```bash
-python deploy/k8s/minikube.py deploy
-kubectl --context teammemory -n teammemory port-forward service/prometheus 9090:9090
+kubectl -n teammemory port-forward service/prometheus 9090:9090
 ```
 
-Для первого развёртывания нужны build/Secret по [инструкции minikube](../deploy/k8s/README.md).
-Prometheus имеет PVC 2 GiB в minikube и отдельный named volume в Compose; хранение ограничено 7 днями и 1 GB TSDB (срабатывает более раннее ограничение). На PVC нужен запас под WAL и compaction.
+Production разворачивается в k3s по [инструкции](../deploy/k8s/README.md); секреты создаются один раз вручную.
+Prometheus имеет PVC 2 GiB в k3s и отдельный named volume в Compose; хранение ограничено 7 днями и 1 GB TSDB (срабатывает более раннее ограничение). На PVC нужен запас под WAL и compaction.
 Новый файл enabled_plugins добавляется к существующему RabbitMQ при пересоздании контейнера/pod, без удаления volume.
 Prometheus, RabbitMQ 15692 и Analytics `/metrics` не маршрутизируются через публичные Caddy/nginx endpoints. Публиковать их наружу не требуется.
 

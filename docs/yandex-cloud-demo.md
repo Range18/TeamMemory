@@ -120,15 +120,20 @@ chmod 600 .local/k8s.env
 Создать namespace и Secret:
 
 ```bash
-kubectl apply -f deploy/k8s/overlays/production/namespace.yaml
-kubectl -n teammemory create secret generic teammemory-secrets \
-  --from-env-file=.local/k8s.env
+python deploy/k8s/release.py secrets --mode production --file .local/k8s.env
 ```
+
+Команда сама раскладывает env-поля в `ConnectionStrings__*`,
+`TelegramWebhook__SecretToken`, `LlmApi__ApiKey` и остальные ключи, которые
+ожидают поды. Повторный запуск не перезаписывает Secret без `--replace`.
 
 Если GHCR-образы приватные, создать `ghcr-pull` Secret или добавить GitHub
 Secret `GHCR_TOKEN` с правом `read:packages`.
 
 ## 5. Переезд с Docker Compose
+
+Production Compose-файлы удалены из ветки `kuber-deploy`. Backup нужно сделать
+**на старом checkout до перехода** на эту ветку:
 
 1. Сделать backup PostgreSQL:
    ```bash
@@ -140,7 +145,7 @@ Secret `GHCR_TOKEN` с правом `read:packages`.
    ```bash
    sudo docker compose --env-file .env.production -f docker-compose.production.yml down
    ```
-3. Запустить production deploy из GitHub Release.
+3. Переключиться на `kuber-deploy` и запустить production deploy из GitHub Release.
 4. После успешного smoke и проверки данных старые volumes можно удалить.
 
 Новая K8s-база начинает с чистой схемы. Старые данные остаются в backup и

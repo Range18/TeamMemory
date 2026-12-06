@@ -94,7 +94,8 @@ release-образах в test-контуре.
 
 - Production PostgreSQL/RabbitMQ/Telegram/LLM/ACME — Kubernetes Secret
   `teammemory-secrets`, создаётся вручную из
-  [`deploy/k8s/secret.env.example`](../deploy/k8s/secret.env.example).
+  [`deploy/k8s/secret.env.example`](../deploy/k8s/secret.env.example) командой
+  `python deploy/k8s/release.py secrets --mode production --file .local/k8s.env`.
 - GHCR pull Secret `ghcr-pull` — если packages приватные. Workflow обновляет
   его при наличии GitHub Secret `GHCR_TOKEN`.
 - Kubeconfig self-hosted runner’а — GitHub Secret `K8S_KUBECONFIG`, пишется во
@@ -193,7 +194,7 @@ cd frontend && npm ci && npm run lint && npm run build
 (`/health`, Development-вход, список групп, дайджест, приём `NewTaskReported`).
 
 В этой задаче не проверялись: реальный Telegram webhook, вызов внешнего LLM,
-Caddy/ACME на публичном домене, восстановление backup, live rollout в minikube,
+Caddy/ACME на публичном домене, восстановление backup, live rollout в k3s,
 полная цепочка после публичного cloud deploy и фактическое состояние branch protection.
 E3 подтверждает только успешный health-check Dashboard после предыдущего релиза.
 Новый K8s/CD-прогон нужно добавить отдельной строкой после фактического Release run.
