@@ -35,7 +35,7 @@ internal static class DeliveryScenarioChecks
         async Task<PendingAnalysis> Next()
         {
             await using var db = factory.CreateDbContext();
-            return await store.NextBatch(db, ct) ?? throw new Exception("Expected ready batch.");
+            return await store.NextBatch(db, ct) ?? throw new InvalidOperationException("Expected ready batch.");
         }
 
         async Task Enqueue(TelegramMessageCreated message, AnalyticsStore? target = null)
@@ -325,9 +325,9 @@ internal static class DeliveryScenarioChecks
     private static async Task Crashes(Func<Task> action)
     {
         try { await action(); } catch (InjectedFailure) { return; }
-        throw new Exception("Failure checkpoint was not reached.");
+        throw new InvalidOperationException("Failure checkpoint was not reached.");
     }
-    private static void Assert(bool condition, string message) { if (!condition) throw new Exception(message); }
+    private static void Assert(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
     internal sealed class InjectedFailure : Exception;
     internal sealed class FailOnce(string target) : IProcessingCheckpoint
     {

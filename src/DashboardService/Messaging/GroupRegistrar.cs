@@ -1,3 +1,4 @@
+using System.Globalization;
 using GroupDashboard.Api.Auth;
 using GroupDashboard.Api.Contracts;
 using GroupDashboard.Api.Data;
@@ -71,7 +72,7 @@ public sealed class GroupRegistrar(
         await transaction.CommitAsync(cancellationToken);
 
         var dto = new GroupDto(
-            group.ChatId.ToString(),
+            group.ChatId.ToString(CultureInfo.InvariantCulture),
             group.Title,
             group.Username,
             group.MemberCount,

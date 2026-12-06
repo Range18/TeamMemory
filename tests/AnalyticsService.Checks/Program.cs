@@ -1,4 +1,6 @@
+using System.Globalization;
 using AnalyticsService.Analysis;
+using AnalyticsService.Checks;
 using AnalyticsService.Infrastructure.Persistence;
 using AnalyticsService.Processing;
 using MassTransit;
@@ -176,7 +178,7 @@ async Task CheckReplyBatches()
     // Both startup and input replay must work without changing the existing database schema/data.
     await store.Initialize(ct);
     await using var restarted = factory.CreateDbContext();
-    var resumed = await store.NextBatch(restarted, ct) ?? throw new Exception("Reply batch lost on restart.");
+    var resumed = await store.NextBatch(restarted, ct) ?? throw new InvalidOperationException("Reply batch lost on restart.");
     Assert(AnalysisJson.Write(resumed.Input) == AnalysisJson.Write(fallback), "Reply snapshot changed on restart.");
     await AnalyticsStore.FailBatch(restarted, fallback.BatchId, "applied", "test complete", ct);
     Console.WriteLine("PASS: persisted reply batches, cross-author task update, snapshot fallback, restart and duplicate protection");
@@ -187,7 +189,7 @@ async Task CheckReplyBatches()
         await using var context = factory.CreateDbContext();
         var batch = new AnalysisBatch
         {
-            TeamId = chat.ToString(),
+            TeamId = chat.ToString(CultureInfo.InvariantCulture),
             SourceInstance = "default",
             ChatId = chat,
             CreatedAt = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero)
@@ -197,7 +199,7 @@ async Task CheckReplyBatches()
         var eventIds = events.Select(e => e.EventId).ToArray();
         await context.InboxEvents.Where(e => eventIds.Contains(e.EventId))
             .ExecuteUpdateAsync(update => update.SetProperty(e => e.BatchId, batch.Id), ct);
-        return (await store.NextBatch(context, ct) ?? throw new Exception("No reply batch.")).Input;
+        return (await store.NextBatch(context, ct) ?? throw new InvalidOperationException("No reply batch.")).Input;
     }
 }
 
@@ -211,7 +213,7 @@ async Task CheckBatchingAndApplication()
     Assert(await db.AnalysisBatches.CountAsync(ct) == 1, "Only the group at the size threshold is ready.");
     Assert(await db.InboxEvents.CountAsync(e => e.BatchId == null, ct) == 2, "Other chat/thread must stay pending.");
 
-    var pending = await store.NextBatch(db, ct) ?? throw new Exception("No ready batch.");
+    var pending = await store.NextBatch(db, ct) ?? throw new InvalidOperationException("No ready batch.");
     Assert(pending.Input.Messages.Length == 2 && pending.Input.TeamId == "team-a", "Wrong batch input.");
     await AnalyticsStore.BeginAttempt(db, pending.Input.BatchId, ct);
     var change = new AnalysisChange
@@ -228,7 +230,7 @@ async Task CheckBatchingAndApplication()
     await AnalyticsStore.SaveResult(db, pending.Input.BatchId, result, ct);
     await using (var restarted = factory.CreateDbContext())
     {
-        var resumed = await store.NextBatch(restarted, ct) ?? throw new Exception("Snapshot lost.");
+        var resumed = await store.NextBatch(restarted, ct) ?? throw new InvalidOperationException("Snapshot lost.");
         Assert(resumed.Attempts == 1 && resumed.Result is not null, "Attempt/result must survive context restart.");
         Assert(AnalysisJson.Write(resumed.Input) == AnalysisJson.Write(pending.Input), "Input snapshot changed.");
     }
@@ -260,7 +262,7 @@ async Task CheckBatchingAndApplication()
 async Task CheckVersionConflict()
 {
     await using var db = factory.CreateDbContext();
-    var pending = await store.NextBatch(db, ct) ?? throw new Exception("No pending batch.");
+    var pending = await store.NextBatch(db, ct) ?? throw new InvalidOperationException("No pending batch.");
     var task = pending.Input.Tasks.Single();
     var change = new AnalysisChange
     {
@@ -279,7 +281,7 @@ async Task CheckVersionConflict()
     try
     {
         await AnalyticsStore.Apply(db, pending.Input, result, ct);
-        throw new Exception("Stale task version was accepted.");
+        throw new InvalidOperationException("Stale task version was accepted.");
     }
     catch (AnalysisValidationException) { }
     db.ChangeTracker.Clear();
@@ -321,7 +323,7 @@ async Task CheckLocks()
     await using var first = factory.CreateDbContext();
     await using var second = factory.CreateDbContext();
     var held = await DatabaseSessionLock.TryAcquire(first, DatabaseSessionLock.Worker, ct)
-        ?? throw new Exception("Cannot acquire worker lock.");
+        ?? throw new InvalidOperationException("Cannot acquire worker lock.");
     await using (held)
     {
         await using var blocked = await DatabaseSessionLock.TryAcquire(second, DatabaseSessionLock.Worker, ct);
@@ -381,7 +383,7 @@ static TelegramMessageCreated Message(long id) => new()
 
 static void Assert(bool condition, string message)
 {
-    if (!condition) throw new Exception(message);
+    if (!condition) throw new InvalidOperationException(message);
 }
 
 sealed class CheckContextFactory(DbContextOptions<AnalyticsDbContext> options) : IDbContextFactory<AnalyticsDbContext>

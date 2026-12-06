@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using RabbitMQ.Client;
 
@@ -9,7 +10,7 @@ internal static class RabbitDeliveryChecks
         var factory = new ConnectionFactory
         {
             HostName = Environment.GetEnvironmentVariable("ANALYTICS_CHECKS_RABBIT_HOST") ?? "localhost",
-            Port = int.Parse(Environment.GetEnvironmentVariable("ANALYTICS_CHECKS_RABBIT_PORT") ?? "5673"),
+            Port = int.Parse(Environment.GetEnvironmentVariable("ANALYTICS_CHECKS_RABBIT_PORT") ?? "5673", CultureInfo.InvariantCulture),
             UserName = Environment.GetEnvironmentVariable("ANALYTICS_CHECKS_RABBIT_USER") ?? "teammemory",
             Password = Environment.GetEnvironmentVariable("ANALYTICS_CHECKS_RABBIT_PASSWORD") ?? "teammemory",
             AutomaticRecoveryEnabled = false
@@ -59,5 +60,5 @@ internal static class RabbitDeliveryChecks
             await Task.Delay(50, timeout.Token);
         }
     }
-    private static void Assert(bool condition, string message) { if (!condition) throw new Exception(message); }
+    private static void Assert(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 }

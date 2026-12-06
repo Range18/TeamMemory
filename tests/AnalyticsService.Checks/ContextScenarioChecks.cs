@@ -92,7 +92,7 @@ internal static class ContextScenarioChecks
     private static void Reject(Action action)
     {
         try { action(); } catch (AnalysisValidationException) { return; }
-        throw new Exception("Invalid scenario was accepted.");
+        throw new InvalidOperationException("Invalid scenario was accepted.");
     }
-    private static void Assert(bool condition, string message) { if (!condition) throw new Exception(message); }
+    private static void Assert(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 }

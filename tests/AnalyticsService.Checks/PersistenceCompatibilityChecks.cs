@@ -98,7 +98,7 @@ internal static class PersistenceCompatibilityChecks
         Console.WriteLine("PASS: Dashboard task updates, duplicate suppression and digest output");
     }
 
-    private static void Assert(bool condition, string message) { if (!condition) throw new Exception(message); }
+    private static void Assert(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
     private sealed class Factory(DbContextOptions<AnalyticsDbContext> options) : IDbContextFactory<AnalyticsDbContext>
     { public AnalyticsDbContext CreateDbContext() => new(options); }
 }

@@ -100,12 +100,12 @@ internal static class LlmApiChecks
     {
         try { await action(); }
         catch (TException) { return; }
-        throw new Exception($"Expected {typeof(TException).Name}.");
+        throw new InvalidOperationException($"Expected {typeof(TException).Name}.");
     }
 
     private static void Assert(bool condition, string message)
     {
-        if (!condition) throw new Exception(message);
+        if (!condition) throw new InvalidOperationException(message);
     }
 
     private sealed class StubClientFactory(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send)

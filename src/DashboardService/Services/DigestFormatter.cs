@@ -7,6 +7,9 @@ namespace GroupDashboard.Api.Services;
 
 public static partial class DigestFormatter
 {
+    private static readonly string[] RequiredTemplateKeys =
+        ["group_title", "date", "new_tasks", "blockers", "risks"];
+
     public static DigestDto Format(long chatId, string title, DateOnly date, DigestOptions options,
         IEnumerable<AnalyticsEventEntity> events, DateTimeOffset now)
     {
@@ -38,8 +41,8 @@ public static partial class DigestFormatter
     }
 
     public static bool IsValidTemplate(string template) => !string.IsNullOrWhiteSpace(template)
-        && template.Length <= 10000 && new[] { "group_title", "date", "new_tasks", "blockers", "risks" }
-            .All(key => template.Contains("{{" + key + "}}", StringComparison.Ordinal));
+        && template.Length <= 10000
+        && RequiredTemplateKeys.All(key => template.Contains("{{" + key + "}}", StringComparison.Ordinal));
 
     public static (DateTimeOffset From, DateTimeOffset To) UtcPeriod(DateOnly date, TimeZoneInfo zone) =>
         (TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(TimeOnly.MinValue), zone),

@@ -49,8 +49,8 @@ internal static class RecoveryAndGitChecks
         await using (var db = factory.CreateDbContext())
         {
             await store.BuildBatches(db, ct);
-            pending = await store.NextBatch(db, ct) ?? throw new Exception("Missing Git batch.");
-            Assert(pending.Input.ExternalObjects.Any(o => o.Reference.EndsWith("/42") && o.Verified)
+            pending = await store.NextBatch(db, ct) ?? throw new InvalidOperationException("Missing Git batch.");
+            Assert(pending.Input.ExternalObjects.Any(o => o.Reference.EndsWith("/42", StringComparison.Ordinal) && o.Verified)
                 && pending.Input.ExternalObjects.Any(o => o.Reference == "#42" && !o.Verified), "External object namespace is ambiguous.");
             Assert(await db.ExternalFacts.CountAsync(f => f.EventId == fact.EventId, ct) == 1, "Git fact duplicated.");
         }
@@ -102,7 +102,7 @@ internal static class RecoveryAndGitChecks
                 {
                     await using var db = factory.CreateDbContext();
                     await crashing.PublishPending(db, ct);
-                    throw new Exception("Outbox crash was not injected.");
+                    throw new InvalidOperationException("Outbox crash was not injected.");
                 }
                 catch (DeliveryScenarioChecks.InjectedFailure) { }
                 using var restarted = new OutboxPublisher(factory, bus, NullLogger<OutboxPublisher>.Instance);
@@ -114,5 +114,5 @@ internal static class RecoveryAndGitChecks
             finally { await bus.StopAsync(ct); }
         }
     }
-    private static void Assert(bool condition, string message) { if (!condition) throw new Exception(message); }
+    private static void Assert(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 }

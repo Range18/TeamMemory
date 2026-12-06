@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
@@ -49,7 +50,7 @@ public sealed class TelegramMiniAppAuthenticationHandler(
     {
         var claims = new[]
         {
-            new Claim(ClaimTypes.NameIdentifier, managerTelegramId.ToString()),
+            new Claim(ClaimTypes.NameIdentifier, managerTelegramId.ToString(CultureInfo.InvariantCulture)),
             new Claim(ClaimTypes.Name, $"telegram:{managerTelegramId}")
         };
 

@@ -26,9 +26,9 @@ internal static class EnvironmentConfigurationChecks
             var llm = configuration.GetSection("LlmApi").Get<LlmApiOptions>()!;
             var analytics = configuration.GetSection("Analytics").Get<AnalyticsOptions>()!;
             if (llm.ApiKey != "test-key-from-file" || llm.Model != "model-from-process")
-                throw new Exception("The .env file was not loaded or process environment precedence was lost.");
+                throw new InvalidOperationException("The .env file was not loaded or process environment precedence was lost.");
             if (analytics.ChatTeams.GetValueOrDefault("-100") != "team-a")
-                throw new Exception("Negative Telegram chat ID was not bound from .env.");
+                throw new InvalidOperationException("Negative Telegram chat ID was not bound from .env.");
         }
         finally
         {

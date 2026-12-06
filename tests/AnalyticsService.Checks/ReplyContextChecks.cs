@@ -79,7 +79,7 @@ internal static class ReplyContextChecks
                     Title = "Duplicated", Confidence = 1, EvidenceEventIds = [original.EventId]
                 }]
             }, .85);
-            throw new Exception("Context was accepted as new evidence.");
+            throw new InvalidOperationException("Context was accepted as new evidence.");
         }
         catch (AnalysisValidationException) { }
         Console.WriteLine("PASS: Telegram reply mapping, context fallback/deduplication/isolation/limits, old snapshots and evidence protection");
@@ -118,6 +118,6 @@ internal static class ReplyContextChecks
 
     private static void Assert(bool condition, string message)
     {
-        if (!condition) throw new Exception(message);
+        if (!condition) throw new InvalidOperationException(message);
     }
 }
