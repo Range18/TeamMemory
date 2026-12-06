@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using System.Text.Json;
 using AnalyticsService.Analysis;
 using AnalyticsService.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Shared.Observability;
 
 namespace AnalyticsService.Processing;
 
@@ -45,6 +47,14 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
     public async Task Process(AnalyticsDbContext db, PendingAnalysis batch, CancellationToken ct)
     {
         var id = batch.Input.BatchId;
+        using var activity = TeamMemoryTelemetry.StartActivity("analytics.batch.process", ActivityKind.Internal, batch.TraceParent);
+        activity?.SetTag("analytics.batch.id", id);
+        activity?.SetTag("analytics.batch.revision", batch.Input.Revision);
+        activity?.SetTag("analytics.batch.attempt", batch.Attempts);
+        activity?.SetTag("analytics.batch.messages", batch.Input.Messages.Length);
+        activity?.SetTag("analytics.team_id", batch.Input.TeamId);
+        activity?.SetTag("analytics.chat_id", batch.Input.ChatId);
+        activity?.SetTag("analytics.thread_id", batch.Input.ThreadId);
         try
         {
             if (batch.Result is null && batch.Attempts >= options.Value.MaxAttempts)
@@ -68,29 +78,39 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
                 id, batch.Input.Revision, batch.Input.TeamId, batch.Input.SourceInstance, batch.Input.ChatId, batch.Input.ThreadId,
                 batch.Attempts + (batch.Result is null ? 1 : 0), applied.Changes.Length, batch.Input.ContextMessages.Length,
                 batch.Input.ContextMessages.Count(c => c.ContentUnavailable), string.Join(",", batch.Input.Truncations));
+            activity?.SetTag("analytics.batch.status", "applied");
+            activity?.SetTag("analytics.batch.changes", applied.Changes.Length);
         }
         catch (AnalysisConflictException)
         {
             db.ChangeTracker.Clear();
             await store.Reanalyse(db, id, "state_changed_during_analysis", ct);
+            activity?.SetTag("analytics.batch.status", "reanalyse");
             logger.LogWarning("Reanalysing batch {BatchId}, revision {Revision}", id, batch.Input.Revision);
         }
         catch (LlmDeliveryException exception) when (exception.Permanent)
         {
             db.ChangeTracker.Clear();
             await AnalyticsStore.FailBatch(db, id, "failed", "llm_configuration_or_authorization", ct);
+            activity?.SetTag("analytics.batch.status", "failed");
+            activity?.SetTag("analytics.batch.error_type", exception.GetType().Name);
+            activity?.SetStatus(ActivityStatusCode.Error, "llm_configuration_or_authorization");
         }
         catch (Exception exception) when (exception is AnalysisValidationException or JsonException)
         {
             db.ChangeTracker.Clear();
             await AnalyticsStore.FailBatch(db, id, "needs_review",
                 exception is JsonException ? "invalid_model_json" : exception.Message, ct);
+            activity?.SetTag("analytics.batch.status", "needs_review");
+            activity?.SetTag("analytics.batch.error_type", exception.GetType().Name);
+            activity?.SetStatus(ActivityStatusCode.Error, exception.GetType().Name);
             logger.LogWarning("Batch {BatchId} requires review", id);
         }
         catch (Exception exception) when (!ct.IsCancellationRequested)
         {
             db.ChangeTracker.Clear();
-            if (batch.Attempts + 1 >= options.Value.MaxAttempts)
+            var failed = batch.Attempts + 1 >= options.Value.MaxAttempts;
+            if (failed)
                 await AnalyticsStore.FailBatch(db, id, "failed", "Maximum attempts reached.", ct);
             else
             {
@@ -102,6 +122,9 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
                         .ExecuteUpdateAsync(u => u.SetProperty(b => b.NextAttemptAt, next), ct);
                 }
             }
+            activity?.SetTag("analytics.batch.status", failed ? "failed" : "retry");
+            activity?.SetTag("analytics.batch.error_type", exception.GetType().Name);
+            activity?.SetStatus(ActivityStatusCode.Error, exception.GetType().Name);
             logger.LogWarning("Batch {BatchId} attempt failed: {ErrorType}", id, exception.GetType().Name);
         }
     }

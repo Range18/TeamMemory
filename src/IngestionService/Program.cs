@@ -4,8 +4,10 @@ using System.Text;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using IngestionService.Contracts;
 using MassTransit;
+using OpenTelemetry.Trace;
 using Shared.Contracts;
 using Shared.Contracts.Telegram;
+using Shared.Observability;
 using Telegram.Bot;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
@@ -17,6 +19,9 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     Args = args,
     ContentRootPath = AppContext.BaseDirectory
 });
+
+builder.AddTeamMemoryTracing("teammemory-ingestion", tracing => tracing.AddAspNetCoreInstrumentation(options =>
+    options.Filter = context => !context.Request.Path.StartsWithSegments("/health")));
 
 var rabbitMq = builder.Configuration.GetSection("RabbitMq");
 builder.Services.Configure<MassTransitHostOptions>(options => options.WaitUntilStarted = true);

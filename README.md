@@ -15,6 +15,7 @@ OpenAI-совместимый HTTP API модели и публикует соб
 Демо в Yandex Cloud (VM, домен, остановка/запуск, стоимость) —
 [docs/yandex-cloud-demo.md](docs/yandex-cloud-demo.md).
 CI/CD и релизный деплой — [docs/deployment.md](docs/deployment.md#cicd-github-actions).
+Трассировка через OpenTelemetry и Jaeger — [docs/telemetry.md](docs/telemetry.md).
 GitHub-коннекторы — в планах.
 
 ## Архитектура
@@ -40,9 +41,10 @@ src/IngestionService/     # webhook Telegram, публикация событи�
 src/AnalyticsService/     # консьюмеры RabbitMQ
 src/DashboardService/     # REST API, SignalR, дайджесты
 frontend/                 # React Mini App
-shared/Shared.Contracts/  # контракты событий
-.env.example              # шаблон локальных переменных
-docker-compose.yml        # все сервисы, PostgreSQL и RabbitMQ
+shared/Shared.Contracts/     # контракты событий
+shared/Shared.Observability/ # OpenTelemetry и общие трейсы
+.env.example                 # шаблон локальных переменных
+docker-compose.yml           # все сервисы, PostgreSQL, RabbitMQ и Jaeger
 ```
 
 ## Требования
@@ -51,7 +53,7 @@ docker-compose.yml        # все сервисы, PostgreSQL и RabbitMQ
 - Docker и Docker Compose
 - ngrok
 - Telegram-бот от @BotFather, добавленный в группу
-- свободные порты `5080`, `5081`, `5173`, `5434`, `5672`, `15672` (`4040` — инспектор ngrok)
+- свободные порты `5080`, `5081`, `5173`, `5434`, `5672`, `15672`, `16686`, `4317` (`4040` — инспектор ngrok)
 
 ## Переменные окружения
 
@@ -108,6 +110,15 @@ docker compose up -d rabbitmq postgres database-init
 ```
 
 UI: <http://localhost:15672>, логин/пароль `teammemory` / `teammemory`.
+
+## Трассировка
+
+```bash
+docker compose up -d jaeger
+```
+
+Jaeger UI: <http://localhost:16686>. Сервисы отправляют трейсы в Jaeger автоматически, в том числе через RabbitMQ и фоновый Worker.
+Подробности, теги для поиска и доступ в production — [docs/telemetry.md](docs/telemetry.md).
 
 ## Сборка
 

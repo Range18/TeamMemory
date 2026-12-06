@@ -15,6 +15,11 @@ x-rabbit-env: &rabbit-env
   RabbitMq__Username: ${RABBITMQ_USER:?Set RABBITMQ_USER}
   RabbitMq__Password: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
 
+x-otel-env: &otel-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+  Telemetry__SamplingRatio: ${Telemetry__SamplingRatio:-1.0}
+
 x-web-health: &web-health
   test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:8080/health/ready"]
   interval: 10s
@@ -56,6 +61,13 @@ services:
       retries: 12
       start_period: 30s
 
+  jaeger:
+    <<: *common
+    image: jaegertracing/jaeger:2.23.0
+    # UI доступен только на VM через SSH-туннель, наружу не публикуется.
+    ports:
+      - "127.0.0.1:16686:16686"
+
   database-init:
     <<: *common
     image: postgres:17
@@ -85,7 +97,7 @@ services:
       dockerfile: src/AnalyticsService/Dockerfile
     init: true
     environment:
-      <<: *rabbit-env
+      <<: [*rabbit-env, *otel-env]
       DOTNET_ENVIRONMENT: Production
       ConnectionStrings__Analytics: 'Host=postgres;Port=5432;Database=${POSTGRES_DB:?Set POSTGRES_DB};Username=${POSTGRES_USER:?Set POSTGRES_USER};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}'
       LlmApi__Endpoint: ${LlmApi__Endpoint:?Set LlmApi__Endpoint}
@@ -121,7 +133,7 @@ services:
       dockerfile: src/DashboardService/Dockerfile
     init: true
     environment:
-      <<: *rabbit-env
+      <<: [*rabbit-env, *otel-env]
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__Postgres: 'Host=postgres;Port=5432;Database=group_dashboard;Username=${POSTGRES_USER:?Set POSTGRES_USER};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}'
@@ -158,7 +170,7 @@ services:
       dockerfile: src/IngestionService/Dockerfile
     init: true
     environment:
-      <<: *rabbit-env
+      <<: [*rabbit-env, *otel-env]
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN}

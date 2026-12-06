@@ -30,6 +30,7 @@ erDiagram
         timestamptz received_at
         text correlation_id
         jsonb payload
+        text trace_parent
         uuid batch_id FK
     }
 
@@ -46,6 +47,7 @@ erDiagram
         jsonb input
         jsonb result
         text error
+        text trace_parent
     }
 
     tasks {
@@ -71,6 +73,7 @@ erDiagram
         uuid event_id PK
         text event_type
         jsonb payload
+        text trace_parent
         timestamptz created_at
         timestamptz published_at
     }
@@ -80,10 +83,10 @@ erDiagram
 
 | Таблица | Nullable-поля | Значение `NULL` |
 | --- | --- | --- |
-| `inbox_events` | `batch_id` | Сообщение ещё не назначено группе |
-| `analysis_batches` | `input`, `result`, `error` | Вход/результат ещё не сохранён; ошибка отсутствует |
+| `inbox_events` | `batch_id`, `trace_parent` | Сообщение ещё не назначено группе; трасса не передана |
+| `analysis_batches` | `input`, `result`, `error`, `trace_parent` | Вход/результат ещё не сохранён; ошибка отсутствует; трасса не передана |
 | `task_changes` | `batch_id` | Изменение создано пересчётом риска вне группы анализа |
-| `outbox_messages` | `published_at` | Событие ещё не отмечено как опубликованное |
+| `outbox_messages` | `published_at`, `trace_parent` | Событие ещё не отмечено как опубликованное; трасса не передана |
 
 На диаграмме показаны физические FK. `team_id` и `employee_id` — внешние идентификаторы без FK на локальные таблицы команд/сотрудников. `outbox_messages` не имеет FK: связь с задачей и доказательствами хранится внутри JSON события. `evidence_event_ids` также не является SQL-связью.
 

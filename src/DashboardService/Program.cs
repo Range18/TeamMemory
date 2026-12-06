@@ -7,10 +7,19 @@ using MassTransit;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using DashboardService.Consumers;
+using Npgsql;
+using OpenTelemetry.Trace;
 using Shared.Contracts.Analytics;
+using Shared.Observability;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddTeamMemoryTracing("teammemory-dashboard", tracing =>
+{
+    tracing.AddAspNetCoreInstrumentation(options =>
+        options.Filter = context => !context.Request.Path.StartsWithSegments("/health"));
+    tracing.AddNpgsql();
+});
 builder.Services.AddHealthChecks();
 builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(45));
 builder.Services.Configure<MassTransitHostOptions>(options => options.WaitUntilStarted = true);
