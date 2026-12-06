@@ -1,5 +1,8 @@
 # Деплой TeamMemory через Docker Compose
 
+Отдельный локальный Kubernetes-сценарий с minikube описан в [deploy/k8s/README.md](../deploy/k8s/README.md).
+Он не изменяет существующий Compose-деплой на VM и не подключается к его данным.
+
 Конфигурация рассчитана на один Linux-сервер, Docker Engine с Compose v2+,
 публичный DNS-домен и прямой доступ к серверу по TCP 80/443. Сборка выполняется
 на сервере, registry не требуется. .NET SDK на сервере не нужен: он находится

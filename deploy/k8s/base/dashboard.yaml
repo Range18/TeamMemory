@@ -1,0 +1,77 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: dashboard
+  labels:
+    teammemory.io/stage: infrastructure
+spec:
+  selector:
+    app: dashboard
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dashboard
+  labels:
+    teammemory.io/stage: consumers
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: dashboard
+  template:
+    metadata:
+      labels:
+        app: dashboard
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: dashboard
+          image: teammemory/dashboard:k8s-local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef: {name: teammemory-config}
+          env:
+            - name: ConnectionStrings__Postgres
+              valueFrom:
+                secretKeyRef: {name: teammemory-secrets, key: ConnectionStrings__Postgres}
+            - name: RabbitMq__Username
+              valueFrom:
+                secretKeyRef: {name: teammemory-secrets, key: RABBITMQ_DEFAULT_USER}
+            - name: RabbitMq__Password
+              valueFrom:
+                secretKeyRef: {name: teammemory-secrets, key: RABBITMQ_DEFAULT_PASS}
+            - name: Telegram__BotToken
+              valueFrom:
+                secretKeyRef: {name: teammemory-secrets, key: TELEGRAM_BOT_TOKEN}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          startupProbe:
+            httpGet: {path: /health/ready, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet: {path: /health/ready, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: {path: /health/live, port: http}
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 6
