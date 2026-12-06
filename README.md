@@ -2,21 +2,24 @@
 
 [![CI](https://github.com/Range18/TeamMemory/actions/workflows/ci.yml/badge.svg)](https://github.com/Range18/TeamMemory/actions/workflows/ci.yml)
 
-> **Кратко:** TeamMemory собирает события рабочих чатов через RabbitMQ, анализирует их через LLM API, сохраняет задачи в PostgreSQL и передаёт Dashboard события новых задач, блокеров и риска. Сейчас реализован основной Telegram-сценарий.
+> **Кратко:** TeamMemory собирает события рабочих чатов через RabbitMQ, анализирует их через LLM API, сохраняет задачи в PostgreSQL и передаёт Dashboard события новых задач, блокеров, риска и обновлений задач. Сейчас реализован основной Telegram-сценарий.
 
 ## О проекте
 
 Проект состоит из трёх .NET-микросервисов: Ingestion принимает события, Analytics обрабатывает их,
 Dashboard показывает группы, задачи и дайджесты руководителю через Telegram Mini App.
 Analytics сохраняет Telegram-события в PostgreSQL, анализирует группы сообщений через
-OpenAI-совместимый HTTP API модели и публикует события задач, блокеров и риска для Dashboard.
+OpenAI-совместимый HTTP API модели и публикует события задач, блокеров, риска и обновлений
+задач для Dashboard.
 Запуск описан в [документации Analytics](src/AnalyticsService/README.md) и
 [инструкции Docker](docs/docker-run.md).
 Демо в Yandex Cloud (VM, домен, остановка/запуск, стоимость) —
 [docs/yandex-cloud-demo.md](docs/yandex-cloud-demo.md).
 CI/CD и релизный деплой — [docs/deployment.md](docs/deployment.md#cicd-github-actions).
 Метрики Prometheus и трассировка OpenTelemetry/Jaeger — [docs/telemetry.md](docs/telemetry.md).
-GitHub-коннекторы — в планах.
+Соответствие требованиям регламента и границы проверки — [docs/regulation-compliance.md](docs/regulation-compliance.md).
+Git-события (`GitPushCommitted` и пять событий pull request) Analytics принимает из RabbitMQ;
+коннектор GitHub → RabbitMQ и приём GitHub webhooks в репозиторий не входят.
 
 ## Архитектура
 
@@ -29,10 +32,11 @@ flowchart LR
     D --> U[Руководитель]
 ```
 
-- **Ingestion** — Telegram webhook, публикация `TelegramMessageCreated`.
+- **Ingestion** — Telegram webhook, публикация `TelegramMessageCreated`, `TelegramMessageEdited`
+  и `TelegramGroupConnected`.
 - **Analytics** — Telegram inbox, групповой LLM-анализ, задачи и история в PostgreSQL, outbox.
-- **Dashboard** — подписки на `NewTaskReported`, `BlockerDetected`, `TaskAtRisk`, хранение событий,
-  дайджесты, SignalR и REST API для React Mini App.
+- **Dashboard** — подписки на `NewTaskReported`, `BlockerDetected`, `TaskAtRisk`, `TaskUpdated`,
+  хранение событий, дайджесты, SignalR и REST API для React Mini App.
 
 ## Структура
 
@@ -53,7 +57,7 @@ docker-compose.yml           # все сервисы, PostgreSQL, RabbitMQ и Ja
 - Docker и Docker Compose
 - ngrok
 - Telegram-бот от @BotFather, добавленный в группу
-- свободные порты `5080`, `5081`, `5173`, `5434`, `5672`, `15672`, `16686`, `4317` (`4040` — инспектор ngrok)
+- свободные порты `5080`, `5081`, `5082`, `5173`, `5434`, `5672`, `15672`, `16686`, `4317`, `9090` (`4040` — инспектор ngrok)
 
 ## Переменные окружения
 
@@ -189,8 +193,10 @@ Analytics подписан на все восемь конкретных соб�
 - GitHub webhooks не реализованы.
 - Для AI-анализа нужно настроить доступный LLM API и модель; команда определяется автоматически по ID чата.
 - HMAC для GitHub не реализован.
-- Inbox/outbox Analytics хранятся в PostgreSQL. Редактирования Telegram и Git пока только логируются.
-  CI описан в [docs/deployment.md](docs/deployment.md#cicd-github-actions).
+- Inbox/outbox Analytics хранятся в PostgreSQL. Редактирование Telegram создаёт отдельную ревизию
+  сообщения и при необходимости требует ручной проверки. Git push и события pull request обогащают
+  контекст только для явно привязанных к команде репозиториев (`Analytics__RepositoryTeams`) и сами
+  по себе не меняют задачи. CI описан в [docs/deployment.md](docs/deployment.md#cicd-github-actions).
 - Группы регистрируются из `chat_shared`: Ingestion → `TelegramGroupConnected` → Dashboard.
   Очередь `groups.updated.v1` остаётся для внешних обновлений групп и необязательна.
 

@@ -1,0 +1,142 @@
+# Матрица соответствия требованиям регламента
+
+Дата сверки: 7 декабря 2026 года. База: `main@aa1dcc1`, ветка `context-refactor`.
+
+Документ сопоставляет требования регламента с текущим кодом и конфигурацией, способом проверки и фактическим доказательством либо открытой задачей. Он не заменяет отчёт о новом прогоне: реализации и проверки разделены, старые результаты не переносятся на новый commit. Перечень требований приведён по тексту регламента, переданному для задачи #25; статусы и открытые задачи сверены с issue #8–#24. Матрица не утверждает полное соответствие регламенту.
+
+## Как читать матрицу
+
+**Реализация**
+
+- `Реализовано` — требование закрыто кодом или конфигурацией.
+- `Частично` — есть рабочая основа, но перечисленные ограничения не закрывают требование полностью.
+- `План` — не реализовано, есть открытая задача.
+- `Опционально` — требование помечено в регламенте как необязательное.
+
+**Проверка**
+
+- `Проверено` — есть фактический прогон с датой, commit SHA, командой и ссылкой.
+- `Частично` — проверена только часть требования либо проверка была на другой ревизии.
+- `Не проверено` — фактического прогона нет.
+- `Нет доступа` — проверка требует внешней инфраструктуры или настроек, которых нет в этой среде.
+
+## Обозначения доказательств
+
+- **E1** — [CI run 47696590829](https://github.com/Range18/TeamMemory/actions/runs/47696590829), 2026-12-06, commit `aa1dcc1`, success. Jobs: `backend` (`dotnet build`, `--analysis-only`, полный прогон с PostgreSQL, `--rabbit-only`), `frontend` (`npm ci`, `npm run build`), `docker` (четыре образа), `ci-ok`.
+- **E2** — [PR CI run 47696373224](https://github.com/Range18/TeamMemory/actions/runs/47696373224), 2026-12-06, commit `1345bfe`, success. Подтверждает запуск CI на pull request, но не фактическое состояние branch protection.
+- **E3** — [Release run 47632522000](https://github.com/Range18/TeamMemory/actions/runs/47632522000), 2026-12-06, commit `2ee4198` (v0.3.0), success. Собирает и публикует четыре образа в GHCR, затем обновляет VM через SSH и Docker Compose.
+- **E4** — [metrics-validation.md](metrics-validation.md), 2026-12-07, база `10b3659`: метрики HTTP/DB/Worker и живая связка сервисов в отдельном тестовом окружении. Не является прогоном на `aa1dcc1`.
+- **E5** — [deploy/k8s/README.md](../deploy/k8s/README.md) и [metrics-validation.md](metrics-validation.md): манифесты, Kustomize и minikube-скрипт; живой rollout в minikube не выполнялся, проверены рендер и схемы (2026-12-07, база `10b3659`).
+- **E6** — [docs/telemetry.md](telemetry.md) и код `Shared.Observability`: конфигурация OpenTelemetry/Jaeger; скриншотов и замеров трасс в репозитории нет.
+
+## Стек и инфраструктура
+
+| ID | Требование | Реализация | Проверка | Код/конфиг | Доказательство или задача |
+| --- | --- | --- | --- | --- | --- |
+| STK-01 | C#, ASP.NET Core | Реализовано | Проверено | `TeamMemory.sln`, `src/*/*.csproj`, `net10.0` | E1 |
+| STK-02 | Микросервисы, минимум 3 | Реализовано | Проверено | `src/IngestionService`, `src/AnalyticsService`, `src/DashboardService`, `frontend` | E1 |
+| STK-03 | Docker + Kubernetes | Частично | Частично | Dockerfile ×4, `docker-compose*.yml`, `deploy/k8s` | Docker — E1; K8s — E5; live rollout — #24 |
+| STK-04 | Деплой в minikube (локально); Yandex Cloud — опционально | Реализовано | Проверено | `deploy/k8s/minikube.py`, `docs/yandex-cloud-demo.md`, `docker-compose.production.yml` | E3: живой Yandex Cloud VM + Compose; live minikube не выполнялся; K8s-деплой — #24 |
+| STK-05 | RabbitMQ + MassTransit | Реализовано | Частично | `MessagingServiceCollectionExtensions.cs`, `Program.cs`, MassTransit 8.5.12 | E1 (`--rabbit-only` — raw RabbitMQ.Client); реальные publishers/consumers — #22 |
+| STK-06 | Конфигурация через env, секреты вне репозитория | Реализовано | Частично | DotNetEnv, `.env.example`, `.env.production.example`, `.gitignore`, K8s Secrets | Код/конфиг; внешние секреты и история Git не проверялись |
+| STK-07 | Serilog → stdout (JSON) → ELK | Частично | Не проверено | `AnalyticsService/Program.cs`: `AddJsonConsole`; Dashboard/Ingestion — стандартное логирование | ELK и Serilog отсутствуют; #10 |
+| STK-08 | Prometheus `/metrics` | Реализовано | Проверено | `Shared.Observability`, `deploy/k8s/base/prometheus.yml`, `/metrics` | E4; metrics-проверки входят в E1 |
+| STK-09 | OpenTelemetry → Jaeger | Реализовано | Частично | `Shared.Observability`, Jaeger в Compose/K8s | E1 (`TraceContextChecks`), E6; live-артефакта трассы нет; #7 закрыт |
+| STK-10 | CI/CD GitHub Actions или GitLab CI | Частично | Частично | `.github/workflows/ci.yml`, `.github/workflows/release.yml` | E1, E2, E3; lint/static analysis — #15; release не связан с CI — #24 |
+
+## Сервисы
+
+| ID | Требование | Реализация | Проверка | Код/конфиг | Доказательство или задача |
+| --- | --- | --- | --- | --- | --- |
+| SVC-01 | WebAPI (REST): CRUD, публикация событий в RabbitMQ, аутентификация | Частично | Частично | `DashboardService/Controllers/*`, `Hubs/GroupsHub.cs`, `GroupRegistrar.cs`, `AnalyticsEvents.cs` | Есть auth/me, группы, дайджест и Telegram initData; task CRUD отсутствует — #11; HTTP-интеграционные тесты — #14 |
+| SVC-02 | Worker: фоновая обработка очереди, периодические задачи, idempotency, lease | Частично | Частично | `Processing/AnalysisWorker.cs`, `OutboxPublisher.cs`, `BacklogMetricsWorker.cs`, `DigestNotificationWorker.cs`, `DatabaseSessionLock.cs` | Идемпотентность и advisory locks проверены E1; lease/TTL/fencing отсутствует — #16 |
+| SVC-03 | SignalR: real-time уведомления | Реализовано | Частично | `Hubs/GroupsHub.cs`, `DigestNotificationWorker.cs`, `GroupRegistrar.cs`, `frontend` | Smoke-сценарий в E5 включает настоящий negotiate; фактического прогона в этой среде нет; trace context — #23 |
+
+## Общие требования к сервисам
+
+| ID | Требование | Реализация | Проверка | Код/конфиг | Доказательство или задача |
+| --- | --- | --- | --- | --- | --- |
+| COM-01 | Контейнеризация: Dockerfile + K8s-манифесты | Реализовано | Частично | Dockerfile ×4, `deploy/k8s/base`, `kustomization.yaml` | Docker — E1; K8s render/схемы — E5; live rollout — #24 |
+| COM-02 | HTTP на `0.0.0.0:80`, health/readiness | Частично | Частично | Dockerfile, `Program.cs`, compose healthcheck, K8s probes | Сервисы слушают 8080; frontend — 80; Analytics без health; Dashboard readiness без PostgreSQL — #17 |
+| COM-03 | Конфигурация из env: DB, MQ, telemetry, feature flags | Частично | Частично | `.env.example`, `appsettings*.json`, Compose/K8s env | Основные настройки из env; отдельного feature-flag механизма нет, есть флаги режимов (`LlmApi:UseJsonMode`) |
+| COM-04 | Логи в stdout: Serilog, JSON, correlationId, traceId | Частично | Не проверено | `AnalyticsService/Program.cs`: `AddJsonConsole`; остальные — стандартное логирование | Serilog, correlationId/traceId enrichment и ELK отсутствуют — #10 |
+| COM-05 | Метрики Prometheus, трассировки OpenTelemetry | Реализовано | Частично | `Shared.Observability`, `/metrics`, Jaeger | Метрики — E4; трассировки — E1 (`TraceContextChecks`), E6; live-артефакта нет |
+| COM-06 | Unit- и интеграционные тесты | Частично | Частично | `tests/AnalyticsService.Checks` | E1 подтверждает интеграционные проверки; это консольные проверки, не xUnit; unit/coverage — #13; HTTP pipeline — #14 |
+
+## База данных
+
+| ID | Требование | Реализация | Проверка | Код/конфиг | Доказательство или задача |
+| --- | --- | --- | --- | --- | --- |
+| DB-01 | Любая БД | Реализовано | Проверено | PostgreSQL 17, Npgsql EF Core 10 | E1 |
+| DB-02 | Минимальная схема: Users, Tasks/Jobs, Events/Logs | Частично | Частично | `tasks`, `analysis_batches`, `inbox_events`, `task_changes`, `outbox_messages`, `analytics_events`, `digest_notifications` | Tasks/Jobs и Events/Logs есть; отдельной Users-модели нет — #18 |
+| DB-03 | Индексы для частых запросов, описать в отчёте | Реализовано | Частично | `AnalyticsDbContext.cs`, `SchemaUpgrade.cs` | Назначение индексов описано в [database-schema.md](../src/AnalyticsService/database-schema.md); замеров производительности нет |
+| DB-04 | Транзакции и атомарность | Реализовано | Проверено | `AnalyticsStore.cs`, `AnalyticsStore.Operations.cs`, `AnalyticsEventInbox.cs` | E1: конфликт версии, rollback, outbox, дедупликация |
+| DB-05 | State management: status, attempts, lastUpdated; lease для Worker | Частично | Частично | `AnalysisBatch.cs`, `DatabaseSessionLock.cs` | `status`, `attempts`, `next_attempt_at` есть; `lastUpdated` отсутствует — #19; lease — #16 |
+| DB-06 | Lease-механизм для Worker | План | Не проверено | `DatabaseSessionLock.cs` — session advisory lock | #16; текущая защита не является lease с TTL/продлением |
+
+## Очереди RabbitMQ + MassTransit
+
+| ID | Требование | Реализация | Проверка | Код/конфиг | Доказательство или задача |
+| --- | --- | --- | --- | --- | --- |
+| MQ-01 | Топология exchange/queue в README | Частично | Не проверено | `MessagingServiceCollectionExtensions.cs`, `Program.cs`, README | README описывает в основном `TelegramMessageCreated`; полной топологии нет — #20 |
+| MQ-02 | Обработка ошибок: retry, DLQ, poison-messages | Частично | Частично | MassTransit retry, error queues, `OutboxPublisher.cs` | Retry и error queues настроены; процедура восстановления poison не описана — #20; outbox poison блокирует проход — #21 |
+| MQ-03 | Сценарии: события создания/обновления, асинхронные задачи, SignalR | Реализовано | Частично | `AnalyticsEvents.cs`, `TaskChangeApplier.cs`, `GroupRegistrar.cs`, `DigestNotificationWorker.cs` | RabbitMQ: `NewTaskReported`, `BlockerDetected`, `TaskAtRisk`, `TaskUpdated`, `TelegramGroupConnected`, `GroupUpdatedMessage`; SignalR: `GroupUpdated`, `DigestUpdated`; реальные MassTransit publishers/consumers — #22 |
+| MQ-04 | Идемпотентность и дедупликация | Реализовано | Проверено | `InboxEvent`, `OutboxMessage`, `AnalyticsEventInbox.cs` | E1: повтор EventId, стабильный MessageId, `ON CONFLICT(event_id)` |
+
+## Телеметрия
+
+| ID | Требование | Реализация | Проверка | Код/конфиг | Доказательство или задача |
+| --- | --- | --- | --- | --- | --- |
+| TEL-01 | Метрики: HTTP duration, success/error, queue lengths, job durations, `tasks_pending_total` | Реализовано | Проверено | `TeamMemoryMetrics.cs`, `AnalyticsMetrics.cs`, `deploy/k8s/base/prometheus.yml` | E4; `tasks_pending_total` — Gauge, не Counter |
+| TEL-02 | Логи: уровни, correlationId, traceId | Частично | Не проверено | `AnalyticsService/Program.cs`, стандартное логирование остальных сервисов | Нет Serilog и сквозного enrichment — #10 |
+| TEL-03 | ELK-конфигурация в отчёте | План | Не проверено | — | #10; ELK и pipeline доставки логов отсутствуют |
+| TEL-04 | Трассировки: propagation через HTTP, RabbitMQ, SignalR; пример WebAPI → Worker → DB | Частично | Частично | `Shared.Observability`, `trace_parent` в БД, `OutboxPublisher.cs` | HTTP/RabbitMQ/DB — E1 (`TraceContextChecks`), E6; trace context отложенных SignalR-уведомлений — #23 |
+| TEL-05 | Пример трассы WebAPI → Worker → DB | Частично | Не проверено | `docs/telemetry.md` | Схема пути описана; скриншота/выгрузки трассы нет; Jaeger in-memory |
+
+## CI/CD
+
+| ID | Требование | Реализация | Проверка | Код/конфиг | Доказательство или задача |
+| --- | --- | --- | --- | --- | --- |
+| CI-01 | CI: сборка | Реализовано | Проверено | `.github/workflows/ci.yml` | E1 |
+| CI-02 | CI: тесты | Реализовано | Проверено | `ci.yml`: `--analysis-only`, PostgreSQL, `--rabbit-only`, frontend | E1 |
+| CI-03 | CI: линтеры и статический анализ | План | Не проверено | — | #15 |
+| CI-04 | Каждый PR проходит CI | Реализовано | Частично | `ci.yml`: `pull_request` | E2 подтверждает прогон на PR; фактическое состояние branch protection не проверялось — нет доступа к настройкам репозитория |
+| CI-05 | CD: деплой в minikube или Yandex Cloud (build → push → apply K8s) | Частично | Частично | `release.yml`, `docker-compose.release.yml`, `deploy/k8s/minikube.py` | E3: GHCR + SSH Compose на VM; K8s-деплой ручной, не CD — #24 |
+| CI-06 | Helm/kustomize (опционально) | Реализовано | Частично | `deploy/k8s/base`, `kustomization.yaml` | E5: render/схемы; live rollout не выполнялся |
+| CI-07 | Pipeline: build, test, lint, docker-build, push, deploy | Частично | Частично | `ci.yml`, `release.yml` | Build/test/docker/push/deploy есть; lint отсутствует; deploy — Compose, не K8s |
+| CI-08 | Секреты через CI/K8s Secrets | Реализовано | Частично | GitHub Secrets, K8s Secret, `.env.production` вне Git | Код/конфиг; фактические значения и доступы не проверялись |
+| CI-09 | Документация локального запуска (make/scripts) | Реализовано | Частично | `README.md`, `docs/docker-run.md`, `docs/deployment.md`, `deploy/k8s/README.md`, `minikube.py` | Документы и скрипты есть; Makefile нет |
+
+## Тестирование
+
+| ID | Требование | Реализация | Проверка | Код/конфиг | Доказательство или задача |
+| --- | --- | --- | --- | --- | --- |
+| TST-01 | Unit: бизнес-логика, покрытие более 60% | План | Не проверено | `tests/AnalyticsService.Checks` | Покрытие не измеряется — #13 |
+| TST-02 | Integration: REST endpoints, RabbitMQ publisher/consumer, БД | Частично | Частично | `tests/AnalyticsService.Checks`, PostgreSQL/RabbitMQ | БД и raw RabbitMQ проверены E1; REST pipeline — #14; реальные MassTransit publishers/consumers — #22 |
+| TST-03 | E2E (опционально): API → Worker → БД + SignalR | Частично | Частично | `deploy/k8s` smoke, `docs/metrics-validation.md` | E4: API → Worker → БД в тестовом окружении; SignalR-часть K8s smoke не выполнялась; mock LLM не заменяет реальную модель |
+
+## Безопасность
+
+| ID | Требование | Реализация | Проверка | Код/конфиг | Доказательство или задача |
+| --- | --- | --- | --- | --- | --- |
+| SEC-01 | Аутентификация и авторизация (JWT/OAuth/другое) | Реализовано | Частично | `TelegramMiniAppAuthenticationHandler.cs`, `TelegramInitDataValidator.cs`, `GroupAccessPolicy.cs`, webhook secret в Ingestion | Telegram initData вместо JWT; webhook secret; HTTP-интеграционные тесты — #14 |
+| SEC-02 | Валидация входных данных | Реализовано | Частично | `TelegramMessageDto.cs`, `AnalyticsOptions.cs`, `AnalyticsEventInbox.cs`, атрибуты контрактов | Валидация DTO/настроек/событий и встроенная валидация ASP.NET Core есть; отдельного сквозного validation middleware нет |
+| SEC-03 | Глобальный middleware обработки исключений | План | Не проверено | `GroupsController.cs` — локальные catch | #12 |
+| SEC-04 | Rate limiting (опционально) | Опционально | Не проверено | — | Не реализовано; требование необязательное |
+| SEC-05 | Секреты через K8s Secrets/CI | Реализовано | Частично | K8s Secret, GitHub Secrets, `.env.production` вне Git | Совпадает с CI-08; фактические доступы не проверялись |
+
+## Уточнённые границы
+
+- **Telegram auth.** Dashboard REST принимает `X-Telegram-Init-Data`, SignalR — `initData` в query string. Development bypass работает только в Development при заданном `MiniApp:DevelopmentManagerId` и отсутствии initData. JWT/OAuth нет; это осознанная альтернатива «другое» из регламента. Ingestion защищает webhook заголовком `X-Telegram-Bot-Api-Secret-Token`. Analytics `/metrics` не имеет отдельной аутентификации и не маршрутизируется публично.
+- **Advisory lock vs lease.** `DatabaseSessionLock` — сессионная PostgreSQL advisory-блокировка через DistributedLock.Postgres. Она исключает одновременную работу двух worker/publisher, но не имеет TTL, продления и fencing-токена. Это не lease; требование закрывается задачей #16, текущую защиту нельзя удалять до появления проверенного эквивалента.
+- **VM Compose vs Kubernetes.** Production — одна Linux VM в Yandex Cloud с `docker-compose.production.yml` и Caddy. `deploy/k8s` — отдельный локальный minikube-сценарий с Kustomize, без публичного Ingress/TLS и без автоматического CD. Он не подключается к данным VM. Проверенный Kubernetes-деплой — #24.
+- **Tracing vs metrics.** Prometheus и OpenTelemetry/Jaeger независимы. `up=1` и успешный scrape не доказывают доставку трасс, а трейс не доказывает корректность метрик. Jaeger использует in-memory storage; ELK отсутствует. В репозитории нет фиктивных скриншотов Jaeger/ELK и нет процента coverage.
+- **SignalR: отправка vs доставка.** `DigestNotificationWorker` вызывает `IHubContext.SendAsync` и после этого выставляет `SentAtUtc`. Это подтверждает серверную отправку, но не получение и обработку конкретным клиентом. Per-client ack/retry нет; trace context отложенной отправки — #23.
+
+## Что не считается доказательством
+
+- Наличие файла проверки, теста или CI job без фактического запуска.
+- Старый PASS на другой ревизии, перенесённый на `context-refactor`.
+- Скриншот или замер Jaeger/ELK/coverage, которого нет в репозитории или CI-артефактах.
+- `up=1` Prometheus как доказательство работоспособности Worker или БД.
+- Успешный `/health` Dashboard как доказательство всей цепочки WebAPI → Worker → БД → SignalR.
