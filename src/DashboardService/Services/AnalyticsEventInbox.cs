@@ -13,7 +13,9 @@ public sealed class AnalyticsEventInbox(AppDbContext db,
     {
         var kind = message switch
         {
-            NewTaskReported => "new_task", BlockerDetected => "blocker", TaskAtRisk => "risk",
+            NewTaskReported => "new_task",
+            BlockerDetected => "blocker",
+            TaskAtRisk => "risk",
             TaskUpdated => "update",
             _ => throw new InvalidDataException("Unsupported analytics event.")
         };
@@ -48,7 +50,10 @@ public sealed class AnalyticsEventInbox(AppDbContext db,
         {
             db.DigestNotifications.Add(new DigestNotificationEntity
             {
-                EventId = message.EventId, ChatId = chatId, OccurredAtUtc = occurredAt, CreatedAtUtc = receivedAt
+                EventId = message.EventId,
+                ChatId = chatId,
+                OccurredAtUtc = occurredAt,
+                CreatedAtUtc = receivedAt
             });
             await db.SaveChangesAsync(ct);
         }

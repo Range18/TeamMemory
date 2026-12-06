@@ -44,7 +44,9 @@ internal static class MetricsChecks
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
-            EnvironmentName = "Production", ContentRootPath = AppContext.BaseDirectory, Args = []
+            EnvironmentName = "Production",
+            ContentRootPath = AppContext.BaseDirectory,
+            Args = []
         });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
@@ -116,15 +118,20 @@ internal static class MetricsChecks
         {
             var message = new TelegramMessageCreated
             {
-                Source = "telegram", CorrelationId = "metrics-check", ChatId = chat - index,
-                MessageId = 1, SenderId = 7, SenderUsername = "synthetic", Text = "Metrics fixture"
+                Source = "telegram",
+                CorrelationId = "metrics-check",
+                ChatId = chat - index,
+                MessageId = 1,
+                SenderId = 7,
+                SenderUsername = "synthetic",
+                Text = "Metrics fixture"
             };
             await store.Accept(message, CancellationToken.None);
             await store.BuildBatches(db, CancellationToken.None);
             var batchEntity = await db.AnalysisBatches.AsNoTracking().SingleAsync(b => b.ChatId == chat - index);
             await db.AnalysisBatches.Where(b => b.Id != batchEntity.Id && b.Status == "ready")
                 .ExecuteUpdateAsync(update => update.SetProperty(b => b.Status, "skipped"));
-            var batch = await store.NextBatch(db, CancellationToken.None) ?? throw new Exception("Missing metrics batch.");
+            var batch = await store.NextBatch(db, CancellationToken.None) ?? throw new InvalidOperationException("Missing metrics batch.");
             var analyzer = new MetricsAnalyzer(index == 2);
             var processor = new AnalysisWorker(factory, store, analyzer, options, NullLogger<AnalysisWorker>.Instance, metrics: metrics);
             await processor.Process(db, batch, CancellationToken.None);
@@ -161,6 +168,6 @@ internal static class MetricsChecks
 
     private static void Assert(bool condition, string message)
     {
-        if (!condition) throw new Exception(message);
+        if (!condition) throw new InvalidOperationException(message);
     }
 }

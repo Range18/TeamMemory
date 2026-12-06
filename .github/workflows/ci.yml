@@ -67,6 +67,22 @@ jobs:
       - name: RabbitMQ delivery checks
         run: dotnet run -c Release --no-build --project tests/AnalyticsService.Checks/AnalyticsService.Checks.csproj -- --rabbit-only
 
+  quality:
+    name: quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore TeamMemory.sln
+
+      - name: Verify C# formatting
+        run: dotnet format TeamMemory.sln --verify-no-changes --no-restore
+
   frontend:
     name: frontend
     runs-on: ubuntu-latest
@@ -84,6 +100,9 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      - name: Lint
+        run: npm run lint
 
       - name: Build
         run: npm run build
@@ -124,7 +143,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [backend, frontend, docker]
+    needs: [backend, frontend, docker, quality]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results
@@ -132,3 +151,4 @@ jobs:
           test "${{ needs.backend.result }}" = "success"
           test "${{ needs.frontend.result }}" = "success"
           test "${{ needs.docker.result }}" = "success"
+          test "${{ needs.quality.result }}" = "success"

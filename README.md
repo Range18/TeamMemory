@@ -130,6 +130,24 @@ Jaeger UI: <http://localhost:16686>. Сервисы отправляют тре�
 dotnet build TeamMemory.sln
 ```
 
+## Проверки качества
+
+Перед коммитом:
+
+```bash
+dotnet format TeamMemory.sln --verify-no-changes
+dotnet build TeamMemory.sln -c Release
+cd frontend
+npm ci
+npm run lint
+npm run build
+```
+
+`dotnet format` с `--verify-no-changes` только проверяет форматирование и ничего не меняет.
+Чтобы применить форматирование, запустите `dotnet format TeamMemory.sln` без этого флага.
+Анализаторы .NET и проверка кода стиля включены в `Directory.Build.props`, предупреждения
+считаются ошибками. Настройки правил и исключения описаны в `.editorconfig`.
+
 ## Запуск сервисов
 
 **Терминал 1 — Analytics** (запускать первым, чтобы очереди существовали до публикации):

@@ -7,6 +7,9 @@ namespace GroupDashboard.Api.Services;
 
 public static partial class DigestFormatter
 {
+    private static readonly string[] RequiredTemplateKeys =
+        ["group_title", "date", "new_tasks", "blockers", "risks"];
+
     public static DigestDto Format(long chatId, string title, DateOnly date, DigestOptions options,
         IEnumerable<AnalyticsEventEntity> events, DateTimeOffset now)
     {
@@ -20,8 +23,12 @@ public static partial class DigestFormatter
         var updates = Section("update");
         var values = new Dictionary<string, string>
         {
-            ["group_title"] = OneLine(title), ["date"] = date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
-            ["new_tasks"] = Lines(tasks), ["blockers"] = Lines(blockers), ["risks"] = Lines(risks), ["updates"] = Lines(updates)
+            ["group_title"] = OneLine(title),
+            ["date"] = date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
+            ["new_tasks"] = Lines(tasks),
+            ["blockers"] = Lines(blockers),
+            ["risks"] = Lines(risks),
+            ["updates"] = Lines(updates)
         };
         // One pass: placeholders in message text are data and cannot expand the template.
         var text = Placeholder().Replace(options.Template, match => values[match.Groups[1].Value]);
@@ -29,12 +36,13 @@ public static partial class DigestFormatter
             text += "\n\nОбновления задач:\n" + Lines(updates);
         return new DigestDto(chatId.ToString(CultureInfo.InvariantCulture), title,
             date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), options.TimeZone,
-            text, tasks, blockers, risks, items.Length, now) { Updates = updates };
+            text, tasks, blockers, risks, items.Length, now)
+        { Updates = updates };
     }
 
     public static bool IsValidTemplate(string template) => !string.IsNullOrWhiteSpace(template)
-        && template.Length <= 10000 && new[] { "group_title", "date", "new_tasks", "blockers", "risks" }
-            .All(key => template.Contains("{{" + key + "}}", StringComparison.Ordinal));
+        && template.Length <= 10000
+        && RequiredTemplateKeys.All(key => template.Contains("{{" + key + "}}", StringComparison.Ordinal));
 
     public static (DateTimeOffset From, DateTimeOffset To) UtcPeriod(DateOnly date, TimeZoneInfo zone) =>
         (TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(TimeOnly.MinValue), zone),

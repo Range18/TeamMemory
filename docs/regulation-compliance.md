@@ -28,6 +28,7 @@
 - **E4** — [metrics-validation.md](metrics-validation.md), 2026-12-07, база `10b3659`: метрики HTTP/DB/Worker и живая связка сервисов в отдельном тестовом окружении. Не является прогоном на `aa1dcc1`.
 - **E5** — [deploy/k8s/README.md](../deploy/k8s/README.md) и [metrics-validation.md](metrics-validation.md): манифесты, Kustomize и minikube-скрипт; живой rollout в minikube не выполнялся, проверены рендер и схемы (2026-12-07, база `10b3659`).
 - **E6** — [docs/telemetry.md](telemetry.md) и код `Shared.Observability`: конфигурация OpenTelemetry/Jaeger; скриншотов и замеров трасс в репозитории нет.
+- **E7** — [CI run 47711268324](https://github.com/Range18/TeamMemory/actions/runs/47711268324), 2026-12-07, commit `2123d02`, success. Jobs: `quality` (`dotnet format --verify-no-changes`), `backend` (сборка с анализаторами, `--analysis-only`, PostgreSQL, `--rabbit-only`), `frontend` (`npm ci`, `npm run lint`, `npm run build`), `docker` (четыре образа), `ci-ok`.
 
 ## Стек и инфраструктура
 
@@ -42,7 +43,7 @@
 | STK-07 | Serilog → stdout (JSON) → ELK | Частично | Не проверено | `AnalyticsService/Program.cs`: `AddJsonConsole`; Dashboard/Ingestion — стандартное логирование | ELK и Serilog отсутствуют; #10 |
 | STK-08 | Prometheus `/metrics` | Реализовано | Проверено | `Shared.Observability`, `deploy/k8s/base/prometheus.yml`, `/metrics` | E4; metrics-проверки входят в E1 |
 | STK-09 | OpenTelemetry → Jaeger | Реализовано | Частично | `Shared.Observability`, Jaeger в Compose/K8s | E1 (`TraceContextChecks`), E6; live-артефакта трассы нет; #7 закрыт |
-| STK-10 | CI/CD GitHub Actions или GitLab CI | Частично | Частично | `.github/workflows/ci.yml`, `.github/workflows/release.yml` | E1, E2, E3; lint/static analysis — #15; release не связан с CI — #24 |
+| STK-10 | CI/CD GitHub Actions или GitLab CI | Частично | Частично | `.github/workflows/ci.yml`, `.github/workflows/release.yml` | E1, E2, E3, E7; release не связан с CI — #24 |
 
 ## Сервисы
 
@@ -99,11 +100,11 @@
 | --- | --- | --- | --- | --- | --- |
 | CI-01 | CI: сборка | Реализовано | Проверено | `.github/workflows/ci.yml` | E1 |
 | CI-02 | CI: тесты | Реализовано | Проверено | `ci.yml`: `--analysis-only`, PostgreSQL, `--rabbit-only`, frontend | E1 |
-| CI-03 | CI: линтеры и статический анализ | План | Не проверено | — | #15 |
+| CI-03 | CI: линтеры и статический анализ | Реализовано | Проверено | `.github/workflows/ci.yml`, `Directory.Build.props`, `.editorconfig`, `frontend/eslint.config.js` | E7: `quality`, `backend`, `frontend` |
 | CI-04 | Каждый PR проходит CI | Реализовано | Частично | `ci.yml`: `pull_request` | E2 подтверждает прогон на PR; фактическое состояние branch protection не проверялось — нет доступа к настройкам репозитория |
 | CI-05 | CD: деплой в minikube или Yandex Cloud (build → push → apply K8s) | Частично | Частично | `release.yml`, `docker-compose.release.yml`, `deploy/k8s/minikube.py` | E3: GHCR + SSH Compose на VM; K8s-деплой ручной, не CD — #24 |
 | CI-06 | Helm/kustomize (опционально) | Реализовано | Частично | `deploy/k8s/base`, `kustomization.yaml` | E5: render/схемы; live rollout не выполнялся |
-| CI-07 | Pipeline: build, test, lint, docker-build, push, deploy | Частично | Частично | `ci.yml`, `release.yml` | Build/test/docker/push/deploy есть; lint отсутствует; deploy — Compose, не K8s |
+| CI-07 | Pipeline: build, test, lint, docker-build, push, deploy | Частично | Частично | `ci.yml`, `release.yml` | Build/test/lint/docker/push/deploy есть; deploy — Compose, не K8s |
 | CI-08 | Секреты через CI/K8s Secrets | Реализовано | Частично | GitHub Secrets, K8s Secret, `.env.production` вне Git | Код/конфиг; фактические значения и доступы не проверялись |
 | CI-09 | Документация локального запуска (make/scripts) | Реализовано | Частично | `README.md`, `docs/docker-run.md`, `docs/deployment.md`, `deploy/k8s/README.md`, `minikube.py` | Документы и скрипты есть; Makefile нет |
 

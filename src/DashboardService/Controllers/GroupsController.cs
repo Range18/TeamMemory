@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using GroupDashboard.Api.Auth;
 using GroupDashboard.Api.Contracts;
@@ -45,7 +46,7 @@ public sealed class GroupsController : ControllerBase
             .Where(group => viewAll || group.Managers.Any(link => link.ManagerTelegramId == managerTelegramId))
             .OrderBy(group => group.Title)
             .Select(group => new GroupDto(
-                group.ChatId.ToString(),
+                group.ChatId.ToString(CultureInfo.InvariantCulture),
                 group.Title,
                 group.Username,
                 group.MemberCount,
@@ -73,7 +74,7 @@ public sealed class GroupsController : ControllerBase
             .Where(item => item.ChatId == chatId)
             .Where(item => viewAll || item.Managers.Any(link => link.ManagerTelegramId == managerTelegramId))
             .Select(item => new GroupDto(
-                item.ChatId.ToString(),
+                item.ChatId.ToString(CultureInfo.InvariantCulture),
                 item.Title,
                 item.Username,
                 item.MemberCount,

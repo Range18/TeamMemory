@@ -182,10 +182,11 @@ MassTransit повторно подключается к RabbitMQ; consumers у�
 
 В репозитории два workflow:
 
-- `.github/workflows/ci.yml` — на каждый pull request и push в `main`: сборка solution,
-  `--analysis-only` проверки, интеграционные проверки с PostgreSQL, сборка frontend и
-  проверочная сборка четырёх Docker-образов без публикации. Агрегирующая job `ci-ok`
-  предназначена для использования как обязательная проверка в branch protection.
+- `.github/workflows/ci.yml` — на каждый pull request и push в `main`: сборка solution
+  с анализаторами .NET, проверка форматирования C#, `--analysis-only` проверки,
+  интеграционные проверки с PostgreSQL, lint и сборка frontend, а также проверочная
+  сборка четырёх Docker-образов без публикации. Агрегирующая job `ci-ok` предназначена
+  для использования как обязательная проверка в branch protection.
 - `.github/workflows/release.yml` — на публикацию GitHub Release и вручную через
   `workflow_dispatch`: собирает четыре образа, публикует их в GHCR с тегом релиза,
   затем по SSH обновляет VM и проверяет `/health`.
@@ -351,11 +352,13 @@ docker compose --env-file .env.example -f docker-compose.yml up -d postgres rabb
 Проверки на машине с .NET SDK 10 и Docker:
 
 ```bash
+dotnet format TeamMemory.sln --verify-no-changes
 dotnet build TeamMemory.sln
 dotnet run --project tests/AnalyticsService.Checks -- --analysis-only
 dotnet run --project tests/AnalyticsService.Checks -- --llm-api-only
 docker compose -f tests/AnalyticsService.Checks/docker-compose.yml up -d postgres
 dotnet run --project tests/AnalyticsService.Checks
+cd frontend && npm ci && npm run lint && npm run build
 ```
 
 Интеграционные проверки создают отдельную временную БД; подробности находятся
@@ -370,6 +373,7 @@ dotnet run --project tests/AnalyticsService.Checks
 | Проверка | Дата и commit | Команда/источник | Результат |
 | --- | --- | --- | --- |
 | CI: build, `--analysis-only`, PostgreSQL, RabbitMQ, frontend, docker | 2026-12-06, `aa1dcc1` | [CI run 47696590829](https://github.com/Range18/TeamMemory/actions/runs/47696590829) | success |
+| CI: форматирование, анализаторы, lint, тесты и docker | 2026-12-07, `2123d02` | [CI run 47711268324](https://github.com/Range18/TeamMemory/actions/runs/47711268324) | success: `quality`, `backend`, `frontend`, `docker`, `ci-ok` |
 | Release: GHCR build/push + SSH Compose deploy | 2026-12-06, `2ee4198` (v0.3.0) | [Release run 47632522000](https://github.com/Range18/TeamMemory/actions/runs/47632522000) | success; CI для тега и вся цепочка не проверяются (#24) |
 | Метрики, HTTP/DB/Worker и живая связка сервисов | 2026-12-07, база `10b3659` | [metrics-validation.md](metrics-validation.md) | PASS в отдельном тестовом окружении |
 

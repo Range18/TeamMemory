@@ -43,10 +43,11 @@ public sealed partial class AnalyticsStore(IDbContextFactory<AnalyticsDbContext>
             && e.ChatId == dto.ChatId && e.MessageId == dto.MessageId).ToArrayAsync(ct);
         var reason = dto.OccurredAt > DateTimeOffset.UtcNow.AddMinutes(options.Value.FutureClockSkewMinutes)
             ? "source_clock_in_future" : null;
-        if (await (from e in db.InboxEvents join b in db.AnalysisBatches on e.BatchId equals b.Id
-            where e.TeamId == dto.TeamId && e.SourceInstance == dto.SourceInstance && e.ChatId == dto.ChatId
-                && e.ThreadId == dto.ThreadId && e.OccurredAt > dto.OccurredAt && b.Status == "applied"
-            select e.EventId).AnyAsync(ct)) reason ??= "late_message_requires_review";
+        if (await (from e in db.InboxEvents
+                   join b in db.AnalysisBatches on e.BatchId equals b.Id
+                   where e.TeamId == dto.TeamId && e.SourceInstance == dto.SourceInstance && e.ChatId == dto.ChatId
+                       && e.ThreadId == dto.ThreadId && e.OccurredAt > dto.OccurredAt && b.Status == "applied"
+                   select e.EventId).AnyAsync(ct)) reason ??= "late_message_requires_review";
         var oldBatches = previous.Where(e => e.BatchId != null).Select(e => e.BatchId!.Value).ToArray();
         if (version > 0 && await db.AnalysisBatches.AnyAsync(b => oldBatches.Contains(b.Id) && b.Status == "applied", ct))
             reason ??= "edited_message_requires_review";
@@ -86,9 +87,15 @@ public sealed partial class AnalyticsStore(IDbContextFactory<AnalyticsDbContext>
             .OrderByDescending(e => e.MessageVersion).ThenByDescending(e => e.SourceRevision).FirstOrDefaultAsync(ct);
         await AcceptMessage(new TelegramMessageCreated
         {
-            EventId = message.EventId, Source = message.Source, SourceInstance = message.SourceInstance,
-            CorrelationId = message.CorrelationId, ChatId = message.ChatId, MessageId = message.MessageId,
-            SenderId = message.SenderId ?? original?.EmployeeId, SenderUsername = message.EditedByUsername, Text = message.NewText,
+            EventId = message.EventId,
+            Source = message.Source,
+            SourceInstance = message.SourceInstance,
+            CorrelationId = message.CorrelationId,
+            ChatId = message.ChatId,
+            MessageId = message.MessageId,
+            SenderId = message.SenderId ?? original?.EmployeeId,
+            SenderUsername = message.EditedByUsername,
+            Text = message.NewText,
             SenderAliases = message.SenderAliases is { Length: > 0 } ? message.SenderAliases
                 : original is null ? [] : ReplyContextBuilder.ReadEvent(original).SenderAliases ?? [],
             ThreadId = message.ThreadId ?? original?.ThreadId,

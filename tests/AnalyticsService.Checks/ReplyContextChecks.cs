@@ -71,13 +71,15 @@ internal static class ReplyContextChecks
         {
             TaskChangeApplier.Apply(input, new AnalysisResult
             {
-                SchemaVersion = 1, Ambiguities = [], Changes = [new()
+                SchemaVersion = 1,
+                Ambiguities = [],
+                Changes = [new()
                 {
                     Action = "create_task", ChangeRef = "old", NewTaskRef = "new", EmployeeId = 7,
                     Title = "Duplicated", Confidence = 1, EvidenceEventIds = [original.EventId]
                 }]
             }, .85);
-            throw new Exception("Context was accepted as new evidence.");
+            throw new InvalidOperationException("Context was accepted as new evidence.");
         }
         catch (AnalysisValidationException) { }
         Console.WriteLine("PASS: Telegram reply mapping, context fallback/deduplication/isolation/limits, old snapshots and evidence protection");
@@ -88,20 +90,34 @@ internal static class ReplyContextChecks
     {
         var message = new TelegramMessageCreated
         {
-            Source = "telegram", SourceInstance = source, CorrelationId = "reply-check",
-            ChatId = chatId, MessageId = id, SenderId = 7, SenderUsername = "dev", Text = "Stored original",
-            ReplyToMessageId = replyId, ReplyToMessage = snapshot
+            Source = "telegram",
+            SourceInstance = source,
+            CorrelationId = "reply-check",
+            ChatId = chatId,
+            MessageId = id,
+            SenderId = 7,
+            SenderUsername = "dev",
+            Text = "Stored original",
+            ReplyToMessageId = replyId,
+            ReplyToMessage = snapshot
         };
         return new InboxEvent
         {
-            EventId = message.EventId, SourceInstance = source, ChatId = chatId, MessageId = id,
-            TeamId = team, EmployeeId = 7, Author = "dev", Text = message.Text,
-            OccurredAt = message.OccurredAt, Payload = JsonSerializer.Serialize(message)
+            EventId = message.EventId,
+            SourceInstance = source,
+            ChatId = chatId,
+            MessageId = id,
+            TeamId = team,
+            EmployeeId = 7,
+            Author = "dev",
+            Text = message.Text,
+            OccurredAt = message.OccurredAt,
+            Payload = JsonSerializer.Serialize(message)
         };
     }
 
     private static void Assert(bool condition, string message)
     {
-        if (!condition) throw new Exception(message);
+        if (!condition) throw new InvalidOperationException(message);
     }
 }

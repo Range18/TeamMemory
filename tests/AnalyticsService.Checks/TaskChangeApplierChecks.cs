@@ -118,11 +118,11 @@ internal static class TaskChangeApplierChecks
     {
         try { action(); }
         catch (AnalysisValidationException) { return; }
-        throw new Exception("Invalid change was accepted.");
+        throw new InvalidOperationException("Invalid change was accepted.");
     }
 
     private static void Assert(bool condition, string message)
     {
-        if (!condition) throw new Exception(message);
+        if (!condition) throw new InvalidOperationException(message);
     }
 }

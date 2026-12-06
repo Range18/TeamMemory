@@ -14,35 +14,51 @@ internal static class RecoveryAndGitChecks
     public static async Task Run(IDbContextFactory<AnalyticsDbContext> factory)
     {
         var ct = CancellationToken.None;
-        var settings = Options.Create(new AnalyticsOptions { MaxMessages = 1,
-            RepositoryTeams = new() { ["acme/app"] = "-1100" } });
+        var settings = Options.Create(new AnalyticsOptions
+        {
+            MaxMessages = 1,
+            RepositoryTeams = new() { ["acme/app"] = "-1100" }
+        });
         var store = new AnalyticsStore(factory, settings);
         var fact = new GitPullRequestOpened
         {
-            Source = "github", CorrelationId = "git-check", RepositoryName = "acme/app", ActorUsername = "dev",
-            PrNumber = 42, Title = "Authentication", SourceBranch = "feature", TargetBranch = "main"
+            Source = "github",
+            CorrelationId = "git-check",
+            RepositoryName = "acme/app",
+            ActorUsername = "dev",
+            PrNumber = 42,
+            Title = "Authentication",
+            SourceBranch = "feature",
+            TargetBranch = "main"
         };
         Assert(await store.AcceptGit(fact, ct), "Configured Git context was not accepted.");
         await store.AcceptGit(fact, ct);
         Assert(!await store.AcceptGit(fact with { EventId = Guid.NewGuid(), RepositoryName = "other/app" }, ct), "Git crossed repository team mapping.");
         var message = new TelegramMessageCreated
         {
-            Source = "telegram", CorrelationId = "git-message", ChatId = -1100, MessageId = 1,
-            SenderId = 7, SenderUsername = "dev", Text = "Working on https://github.com/acme/app/pull/42 and #42"
+            Source = "telegram",
+            CorrelationId = "git-message",
+            ChatId = -1100,
+            MessageId = 1,
+            SenderId = 7,
+            SenderUsername = "dev",
+            Text = "Working on https://github.com/acme/app/pull/42 and #42"
         };
         await store.Accept(message, ct);
         PendingAnalysis pending;
         await using (var db = factory.CreateDbContext())
         {
             await store.BuildBatches(db, ct);
-            pending = await store.NextBatch(db, ct) ?? throw new Exception("Missing Git batch.");
-            Assert(pending.Input.ExternalObjects.Any(o => o.Reference.EndsWith("/42") && o.Verified)
+            pending = await store.NextBatch(db, ct) ?? throw new InvalidOperationException("Missing Git batch.");
+            Assert(pending.Input.ExternalObjects.Any(o => o.Reference.EndsWith("/42", StringComparison.Ordinal) && o.Verified)
                 && pending.Input.ExternalObjects.Any(o => o.Reference == "#42" && !o.Verified), "External object namespace is ambiguous.");
             Assert(await db.ExternalFacts.CountAsync(f => f.EventId == fact.EventId, ct) == 1, "Git fact duplicated.");
         }
         var changes = new AnalysisResult
         {
-            SchemaVersion = 1, Ambiguities = [], Changes = [new()
+            SchemaVersion = 1,
+            Ambiguities = [],
+            Changes = [new()
             {
                 ChangeRef = "create", Action = "create_task", NewTaskRef = "new", EmployeeId = 7, Title = "Authentication",
                 Confidence = 1, EvidenceEventIds = [message.EventId]
@@ -86,7 +102,7 @@ internal static class RecoveryAndGitChecks
                 {
                     await using var db = factory.CreateDbContext();
                     await crashing.PublishPending(db, ct);
-                    throw new Exception("Outbox crash was not injected.");
+                    throw new InvalidOperationException("Outbox crash was not injected.");
                 }
                 catch (DeliveryScenarioChecks.InjectedFailure) { }
                 using var restarted = new OutboxPublisher(factory, bus, NullLogger<OutboxPublisher>.Instance);
@@ -98,5 +114,5 @@ internal static class RecoveryAndGitChecks
             finally { await bus.StopAsync(ct); }
         }
     }
-    private static void Assert(bool condition, string message) { if (!condition) throw new Exception(message); }
+    private static void Assert(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 }

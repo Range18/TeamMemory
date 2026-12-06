@@ -65,15 +65,15 @@ export default function App() {
   const [preparedButtonId, setPreparedButtonId] = useState<string | null>(null);
   const [preparingButton, setPreparingButton] = useState(false);
   const [addMessage, setAddMessage] = useState<string | null>(null);
-  const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
+  const [selectedChatIdState, setSelectedChatIdState] = useState<string | null>(null);
   const [digestRevisions, setDigestRevisions] = useState<Record<string, number>>({});
   const [connectionEpoch, setConnectionEpoch] = useState(0);
   const [isDevelopmentBrowser, setIsDevelopmentBrowser] = useState(false);
   const [sessionLoaded, setSessionLoaded] = useState(false);
 
-  useEffect(() => {
-    setSelectedChatId((current) => groups.some((g) => g.chatId === current) ? current : groups[0]?.chatId ?? null);
-  }, [groups]);
+  const selectedChatId = groups.some((group) => group.chatId === selectedChatIdState)
+    ? selectedChatIdState
+    : groups[0]?.chatId ?? null;
 
   const loadGroups = useCallback(async () => {
     try {
@@ -116,9 +116,9 @@ export default function App() {
   useEffect(() => {
     let connection: HubConnection | undefined;
     let disposed = false;
-    setSessionLoaded(false);
 
     const loadSession = async () => {
+      if (!disposed) setSessionLoaded(false);
       try {
         const response = await fetch(`${API_URL}/api/auth/me`, { headers: authHeaders });
         if (!response.ok) throw new Error("Could not load session");
@@ -179,7 +179,7 @@ export default function App() {
       disposed = true;
       if (connection?.state !== HubConnectionState.Disconnected) void connection?.stop();
     };
-  }, [initData, authHeaders, loadGroups, prepareGroupRequest]);
+  }, [initData, telegram, authHeaders, loadGroups, prepareGroupRequest]);
 
   // requestChat вызывается непосредственно из click handler: нативное окно открывает Telegram.
   const addGroup = () => {
@@ -265,7 +265,7 @@ export default function App() {
       )}
       {groups.length > 0 && <div className="digest-selector">
         <label htmlFor="digest-group">Дайджест для группы</label>
-        <select id="digest-group" value={selectedChatId ?? ""} onChange={(e) => setSelectedChatId(e.target.value)}>
+        <select id="digest-group" value={selectedChatId ?? ""} onChange={(e) => setSelectedChatIdState(e.target.value)}>
           {groups.map((group) => <option key={group.chatId} value={group.chatId}>{group.title}</option>)}
         </select>
       </div>}

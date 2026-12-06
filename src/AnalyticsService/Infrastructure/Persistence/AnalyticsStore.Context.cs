@@ -61,9 +61,9 @@ public sealed partial class AnalyticsStore
             && e.SourceInstance == batch.SourceInstance && e.ChatId == batch.ChatId && contextIds.Contains(e.MessageId)).ToArrayAsync(ct);
         var relatedBatches = related.Where(e => e.BatchId != null).Select(e => e.BatchId!.Value).Distinct().ToArray();
         var history = await (from change in db.TaskChanges.AsNoTracking()
-            join task in db.Tasks.AsNoTracking() on change.TaskId equals task.Id
-            where task.TeamId == batch.TeamId && change.BatchId != null && relatedBatches.Contains(change.BatchId.Value)
-            select change).ToArrayAsync(ct);
+                             join task in db.Tasks.AsNoTracking() on change.TaskId equals task.Id
+                             where task.TeamId == batch.TeamId && change.BatchId != null && relatedBatches.Contains(change.BatchId.Value)
+                             select change).ToArrayAsync(ct);
         var linked = new HashSet<Guid>();
         foreach (var id in contextIds)
         {
@@ -107,10 +107,15 @@ public sealed partial class AnalyticsStore
         }).ToArray();
         var input = new AnalysisInput(batch.Id, batch.TeamId, built.Messages, tasksForInput)
         {
-            SourceInstance = batch.SourceInstance, ChatId = batch.ChatId, ThreadId = batch.ThreadId, Revision = batch.Revision,
+            SourceInstance = batch.SourceInstance,
+            ChatId = batch.ChatId,
+            ThreadId = batch.ThreadId,
+            Revision = batch.Revision,
             ContextMessages = contexts.Values.OrderByDescending(c => c.Reasons.Contains("reply"))
                 .ThenByDescending(c => c.OccurredAt).ThenBy(c => c.MessageId).ToArray(),
-            TaskHistory = taskHistory, Participants = participants, ExternalObjects = external,
+            TaskHistory = taskHistory,
+            Participants = participants,
+            ExternalObjects = external,
             Truncations = frontier.Any(e => ReplyContextBuilder.ReadEvent(e).ReplyToMessageId is { } id && !seen.Contains(id))
                 ? ["reply_depth_limit_reached"] : []
         };

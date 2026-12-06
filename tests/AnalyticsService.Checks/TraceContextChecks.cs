@@ -21,11 +21,16 @@ internal static class TraceContextChecks
         ActivitySource.AddActivityListener(listener);
 
         using var activity = TeamMemoryTelemetry.ActivitySource.StartActivity("test.trace", ActivityKind.Server)
-            ?? throw new Exception("Could not start test activity.");
+            ?? throw new InvalidOperationException("Could not start test activity.");
         var message = new TelegramMessageCreated
         {
-            Source = "telegram", CorrelationId = "trace-check", ChatId = -1999, MessageId = 1,
-            SenderId = 7, SenderUsername = "dev", Text = "Trace context check"
+            Source = "telegram",
+            CorrelationId = "trace-check",
+            ChatId = -1999,
+            MessageId = 1,
+            SenderId = 7,
+            SenderUsername = "dev",
+            Text = "Trace context check"
         };
         await store.Accept(message, ct);
 
@@ -44,6 +49,6 @@ internal static class TraceContextChecks
 
     private static void Assert(bool condition, string message)
     {
-        if (!condition) throw new Exception(message);
+        if (!condition) throw new InvalidOperationException(message);
     }
 }

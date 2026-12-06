@@ -40,19 +40,19 @@ internal static class ValidationChecks
         {
             try { invalid.Validate(); }
             catch (ArgumentException) { continue; }
-            throw new Exception("Invalid Telegram DTO passed validation.");
+            throw new InvalidOperationException("Invalid Telegram DTO passed validation.");
         }
 
         AssertValid(new AnalyticsOptions(), true);
         var teamOptions = new AnalyticsOptions();
         if (teamOptions.GetTeamId(-5551321053) != "-5551321053" || teamOptions.GetTeamId(-200) != "-200")
-            throw new Exception("Chats without a team mapping must use their own chat ID.");
+            throw new InvalidOperationException("Chats without a team mapping must use their own chat ID.");
         teamOptions.ChatTeams["-5551321053"] = "custom-team";
         if (teamOptions.GetTeamId(-5551321053) != "custom-team")
-            throw new Exception("Explicit team mapping must retain priority.");
+            throw new InvalidOperationException("Explicit team mapping must retain priority.");
         teamOptions.ChatTeams["-5551321053"] = " ";
         if (teamOptions.GetTeamId(-5551321053) != "-5551321053")
-            throw new Exception("Empty team mapping must fall back to chat ID.");
+            throw new InvalidOperationException("Empty team mapping must fall back to chat ID.");
         AssertValid(new LlmApiOptions(), true);
         AssertValid(new AnalyticsOptions { MaxWaitSeconds = 59 }, false);
         AssertValid(new AnalyticsOptions { MaxMessages = 101 }, false);
@@ -72,6 +72,6 @@ internal static class ValidationChecks
     private static void AssertValid(object value, bool expected)
     {
         var actual = Validator.TryValidateObject(value, new ValidationContext(value), [], validateAllProperties: true);
-        if (actual != expected) throw new Exception($"Unexpected validation result for {value.GetType().Name}.");
+        if (actual != expected) throw new InvalidOperationException($"Unexpected validation result for {value.GetType().Name}.");
     }
 }
