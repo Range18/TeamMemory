@@ -68,6 +68,9 @@ Hosted runner не считается имеющим доступ к чьему-
 `deploy-k8s-production`:
 
 - запускается только после успешного test-деплоя;
+- включается repository variable `K8S_PRODUCTION_ENABLED=true`; пока runner не
+  зарегистрирован, job пропускается и release не падает на заведомо
+  недоступном runner’е;
 - выполняется на self-hosted runner с меткой `teammemory-k8s` на VM;
 - использует environment `production` с ручным подтверждением;
 - деплоит digest-pinned образы через `deploy/k8s/release.py`;
