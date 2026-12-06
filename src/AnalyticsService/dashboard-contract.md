@@ -1,6 +1,6 @@
 # Контракт Analytics → Dashboard
 
-Актуально на 23 ноября 2026 года. Описание основано на текущем коде репозитория.
+Актуально на 7 декабря 2026 года. Описание сверено с кодом ветки `context-refactor` от `main@aa1dcc1`.
 
 [Вернуться к README сервиса](README.md).
 
@@ -15,8 +15,9 @@
 | `NewTaskReported` | Принято создание новой задачи | UUID группы анализа строкой | Непустой список UUID сообщений, подтверждающих создание |
 | `BlockerDetected` | К задаче добавлен новый блокер | UUID группы анализа строкой | Непустой список UUID сообщений, подтверждающих блокер |
 | `TaskAtRisk` | Признак риска задачи меняется с `false` на `true` | UUID задачи строкой | Пустой массив: риск рассчитан кодом |
+| `TaskUpdated` | Применено изменение существующей задачи; содержит новую версию и итоговый статус | UUID группы анализа строкой | Непустой список UUID сообщений, подтверждающих изменение |
 
-Пространство имён всех трёх типов — `Shared.Contracts.Analytics`. События наследуют `TaskAnalyticsEvent`, который наследует `IntegrationEventBase`. Все три события имеют одинаковый набор полей.
+Пространство имён всех четырёх типов — `Shared.Contracts.Analytics`. События наследуют `TaskAnalyticsEvent`, который наследует `IntegrationEventBase`. `NewTaskReported`, `BlockerDetected` и `TaskAtRisk` имеют одинаковый набор полей; `TaskUpdated` добавляет `Version` и `Status`.
 
 ## Поля сообщения
 
@@ -32,8 +33,10 @@
 | `EmployeeId` | `employeeId` | int64 | Идентификатор сотрудника, полученный из Telegram `SenderId` |
 | `Description` | `description` | string | Для новой задачи — заголовок; для блокера — текст блокера; для риска — описание превышения оценки |
 | `EvidenceEventIds` | `evidenceEventIds` | UUID[] | Идентификаторы исходных событий Telegram, а не Telegram `MessageId` |
+| `Version` | `version` | int | Только `TaskUpdated`: новая версия задачи после применения изменения, не меньше `1` |
+| `Status` | `status` | string | Только `TaskUpdated`: `in_progress`, `blocked` или `done` |
 
-Все поля должны присутствовать; значений `null` контракт не предусматривает. Для `TaskAtRisk` допустим и используется пустой `evidenceEventIds`. C# `required` задаёт обязательность при создании объекта; отдельного валидатора входящих аналитических событий в Dashboard сейчас нет.
+Общие поля должны присутствовать; значений `null` контракт не предусматривает. `Version` и `Status` обязательны только для `TaskUpdated`. Для `TaskAtRisk` допустим и используется пустой `evidenceEventIds`. C# `required` задаёт обязательность при создании объекта; Dashboard дополнительно проверяет обязательные поля, `Source = analytics`, числовой `TeamId`, длину `Title`/`Description`, размер и элементы `EvidenceEventIds` (пустой массив допустим) и `Version`/`Status` у `TaskUpdated` в [AnalyticsEventInbox](../DashboardService/Services/AnalyticsEventInbox.cs).
 
 ## JSON и маршрутизация
 
@@ -47,7 +50,7 @@
 await bus.Publish(message, type, context => context.MessageId = item.EventId, ct);
 ```
 
-Имена очередей и привязки создаёт `ConfigureEndpoints`; сервис не задаёт их вручную как часть контракта. Dashboard регистрирует `AnalyticsEventConsumer<NewTaskReported>`, `AnalyticsEventConsumer<BlockerDetected>` и `AnalyticsEventConsumer<TaskAtRisk>`. Для подключения другого подписчика предпочтительно использовать те же типы из `Shared.Contracts` и MassTransit; приведённый payload сам по себе не является полным транспортным сообщением.
+Имена очередей и привязки создаёт `ConfigureEndpoints`; сервис не задаёт их вручную как часть контракта. Dashboard регистрирует `AnalyticsEventConsumer<NewTaskReported>`, `AnalyticsEventConsumer<BlockerDetected>`, `AnalyticsEventConsumer<TaskAtRisk>` и `AnalyticsEventConsumer<TaskUpdated>`. Для подключения другого подписчика предпочтительно использовать те же типы из `Shared.Contracts` и MassTransit; приведённый payload сам по себе не является полным транспортным сообщением.
 
 ## Примеры payload
 
@@ -102,6 +105,25 @@ await bus.Publish(message, type, context => context.MessageId = item.EventId, ct
 }
 ```
 
+`TaskUpdated`:
+
+```json
+{
+  "eventId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+  "occurredAt": "2026-11-23T09:30:00+00:00",
+  "source": "analytics",
+  "correlationId": "66666666-6666-4666-8666-666666666666",
+  "teamId": "team-backend",
+  "taskId": "11111111-1111-4111-8111-111111111111",
+  "title": "Интеграция оплаты",
+  "employeeId": 123456789,
+  "description": "Задача переведена в статус done.",
+  "evidenceEventIds": ["77777777-7777-4777-8777-777777777777"],
+  "version": 4,
+  "status": "done"
+}
+```
+
 ## Доставка и обработка
 
 1. Analytics сохраняет событие в outbox в транзакции изменения задачи. `event_type` содержит имя C#-типа, например `NewTaskReported`.
@@ -110,15 +132,15 @@ await bus.Publish(message, type, context => context.MessageId = item.EventId, ct
 4. После успешного вызова публикации Analytics выставляет `published_at`. Эта отметка не подтверждает бизнес-обработку события Dashboard.
 5. После прохода издатель ждёт 2 секунды. При ошибке событие остаётся доступным для следующей попытки.
 
-Семантика доставки допускает повторы. При сбое после отправки, но до сохранения `published_at`, событие будет опубликовано повторно с тем же `EventId`. Подписчик, сохраняющий бизнес-результат, должен дедуплицировать его по `EventId` и атомарно фиксировать факт обработки со своими изменениями. Такой механизм в текущем Dashboard ещё не реализован.
+Семантика доставки допускает повторы. При сбое после отправки, но до сохранения `published_at`, событие будет опубликовано повторно с тем же `EventId`. Dashboard дедуплицирует события по `EventId`: [AnalyticsEventInbox](../DashboardService/Services/AnalyticsEventInbox.cs) вставляет запись в `analytics_events` через `INSERT ... ON CONFLICT(event_id) DO NOTHING` и в той же транзакции создаёт запись `digest_notifications` только при фактической вставке. Повторная доставка не создаёт второе уведомление.
 
-Контракт не обещает глобального порядка обработки событий подписчиком. Полной версии состояния задачи и `Task.Version` в событии нет. При доработке Dashboard нельзя считать этот поток полноценной репликацией таблицы `tasks`.
+Контракт не обещает глобального порядка обработки событий подписчиком. Полной версии состояния задачи в событии нет; `TaskUpdated` содержит только `Version` и `Status`, а `NewTaskReported`/`BlockerDetected` — заголовок и описание. Поток нельзя считать полноценной репликацией таблицы `tasks`.
 
-Текущий [AnalyticsEventConsumer](../DashboardService/Consumers/AnalyticsEventConsumer.cs) только логирует тип, событие, команду и задачу. Dashboard настраивает три повторные попытки обработки через 1, 5 и 15 секунд; хранения событий, UI и дайджестов пока нет.
+[AnalyticsEventConsumer](../DashboardService/Consumers/AnalyticsEventConsumer.cs) принимает `NewTaskReported`, `BlockerDetected`, `TaskAtRisk` и `TaskUpdated`, проверяет событие и сохраняет его. Dashboard настраивает три повторные попытки обработки через 1, 5 и 15 секунд. Сохранённые события попадают в дайджест, который отображается в Mini App, а [DigestNotificationWorker](../DashboardService/Services/DigestNotificationWorker.cs) отправляет клиентам SignalR-событие `DigestUpdated`. Серверный `SendAsync` и отметка `SentAtUtc` подтверждают только передачу в SignalR, но не получение и обработку конкретным клиентом; per-client ack/retry и сохранение trace context для отложенной отправки отсутствуют (задача #23).
 
 ## Ограничения и развитие контракта
 
-- Отдельные события прогресса, изменения оценки, следующего шага, завершения задачи, снятия блокера и снятия риска не публикуются.
+- Отдельные типизированные события прогресса, изменения оценки, следующего шага, завершения задачи, снятия блокера и снятия риска не публикуются. Изменение существующей задачи передаётся общим `TaskUpdated` с новой версией и итоговым статусом.
 - `TaskAtRisk` формируется при незавершённой задаче с оценкой, когда календарная длительность с начала строго превышает `EstimateDays × RiskMultiplier`; по умолчанию множитель равен `1.5`.
 - `NewTaskReported` не содержит итоговый статус или оценку, даже если они изменились в той же группе анализа.
 - Поля `schema_version` из ответа LLM нет в интеграционных событиях. Это внутренний формат анализа, не версия API для Dashboard.

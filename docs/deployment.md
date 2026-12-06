@@ -86,8 +86,10 @@ dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d group_dashboard -c "\dt"'
 Analytics — Worker с HTTP-экспортёром `/metrics`; полноценного healthcheck Worker пока нет. Статус `running`
 и `up --wait` для него не означают готовность обработки: нужны проверки выше.
 Prometheus запускается отдельным сервисом; доступ, метрики и scrape targets описаны в [telemetry.md](telemetry.md#prometheus-и-метрики).
-Web-сервисы имеют `/health/live` и `/health/ready`; readiness включает проверку
-MassTransit. Эти адреса доступны только внутри Docker-сети.
+Dashboard и Ingestion имеют `/health/live` и `/health/ready`; readiness учитывает
+зарегистрированные health checks, включая состояние MassTransit bus. Dashboard readiness
+пока не проверяет PostgreSQL, а у Analytics нет HTTP health/readiness — только `/metrics`;
+это открытая задача #17. Адреса доступны только внутри Docker-сети.
 
 ```bash
 dc up -d --wait ingestion proxy
@@ -183,7 +185,7 @@ MassTransit повторно подключается к RabbitMQ; consumers у�
 - `.github/workflows/ci.yml` — на каждый pull request и push в `main`: сборка solution,
   `--analysis-only` проверки, интеграционные проверки с PostgreSQL, сборка frontend и
   проверочная сборка четырёх Docker-образов без публикации. Агрегирующая job `ci-ok`
-  используется как обязательная проверка в branch protection.
+  предназначена для использования как обязательная проверка в branch protection.
 - `.github/workflows/release.yml` — на публикацию GitHub Release и вручную через
   `workflow_dispatch`: собирает четыре образа, публикует их в GHCR с тегом релиза,
   затем по SSH обновляет VM и проверяет `/health`.
@@ -192,6 +194,12 @@ MassTransit повторно подключается к RabbitMQ; consumers у�
 `image:` на `ghcr.io/range18/teammemory-<service>:<tag>`. Основной
 `docker-compose.production.yml` и `.env.production` не меняются: секреты и база
 остаются на VM.
+
+Release workflow не проверяет, что для выбранного тега был успешный CI, и финальный
+`/health` относится к Dashboard, а не ко всей цепочке WebAPI → Worker → БД → SignalR.
+Проверенный Kubernetes-деплой и автоматическая связка релиза с CI — открытая задача #24.
+Это VM + Docker Compose, а не Kubernetes: minikube-сценарий из `deploy/k8s` не является
+production-деплоем и не подключается к данным VM.
 
 Секреты репозитория:
 
@@ -219,7 +227,9 @@ sudo docker manifest inspect ghcr.io/range18/teammemory-analytics:v1.0.0 >/dev/n
 
 В branch protection требуется проверка `ci-ok`. Настроить её может только
 администратор репозитория: Settings → Branches → Add branch protection rule →
-Require status checks to pass → `ci-ok`.
+Require status checks to pass → `ci-ok`. Фактическое состояние branch protection
+в репозитории не проверялось; workflow `ci.yml` запускается на pull request, но
+сам по себе не доказывает, что merge заблокирован без зелёного `ci-ok`.
 
 Откат: запустить `Release` через `workflow_dispatch` с предыдущим тегом. Образы
 старых релизов остаются в GHCR, поэтому пересборка не нужна.
@@ -229,11 +239,13 @@ Require status checks to pass → `ci-ok`.
 
 ## Схема БД и обновление
 
-`AnalyticsStore.Initialize` использует PostgreSQL advisory lock и
-`EnsureCreatedAsync`: пустая БД создаётся из EF-модели, полная существующая схема
-не пересоздаётся. Автоматических EF-миграций здесь нет. Частичная или устаревшая
-схема автоматически не исправляется. Не используйте `EnsureDeleted`, удаление
-volumes или пересоздание БД для обновления приложения.
+`AnalyticsStore.Initialize` использует PostgreSQL advisory lock инициализатора,
+`EnsureCreatedAsync` и затем идемпотентный `SchemaUpgrade.Sql` в отдельной транзакции:
+пустая БД создаётся из EF-модели, полная существующая схема не пересоздаётся.
+Автоматических EF-миграций здесь нет. `SchemaUpgrade` только добавляет известные
+колонки, таблицы и индексы; произвольную частичную или несовместимую схему он не
+исправляет. Не используйте `EnsureDeleted`, удаление volumes или пересоздание БД
+для обновления приложения.
 
 Перед обновлением сделайте backup по следующему разделу. Сохраните предыдущие
 исходники, тег образов и закрытую копию `.env.production`. Для следующего релиза
@@ -251,8 +263,8 @@ dc logs --since=5m --tail=100 analytics ingestion dashboard
 отката. Для неизменной/совместимой схемы откат: восстановите предыдущую версию
 Compose и конфигурации, выставьте прежний `APP_IMAGE_TAG`, выполните
 `dc up -d --no-build --pull never --wait`. Проверьте сценарий повторно.
-При изменении схемы сначала разработайте и проверьте отдельную SQL-миграцию
-и план совместимости; один откат образов схему не откатывает. Восстановление
+При изменении схемы сверх аддитивного `SchemaUpgrade` сначала разработайте и проверьте
+отдельную SQL-миграцию и план совместимости; один откат образов схему не откатывает. Восстановление
 backup возвращает состояние на момент копирования, включая потерю более новых
 изменений. Пароли PostgreSQL/RabbitMQ из env применяются при первой инициализации
 volume; их изменение в файле не меняет пользователей в существующих данных.
@@ -349,20 +361,28 @@ dotnet run --project tests/AnalyticsService.Checks
 Интеграционные проверки создают отдельную временную БД; подробности находятся
 в `tests/AnalyticsService.Checks/README.md`.
 
-При подготовке конфигурации проверены:
+## Фактические доказательства
 
-- `dotnet build TeamMemory.sln` — 0 ошибок;
-- `--analysis-only` — 4/4 PASS;
-- полный прогон `AnalyticsService.Checks` с PostgreSQL — все проверки PASS;
-- `npm ci && npm run build` во `frontend`;
-- `docker compose config` для локальной и production-модели;
-- сборка всех четырёх Docker-образов (`analytics`, `dashboard`, `ingestion`, `frontend`);
-- локальный smoke Dashboard: `/health`, Development-вход, список групп, дайджест и
-  приём реального `NewTaskReported` из RabbitMQ с записью в `analytics_events`.
+Результаты ниже приведены с датой, commit SHA и командой/источником. Это не отчёт о
+новом прогоне в текущей ветке: повторные проверки на `context-refactor` не выполнялись,
+и старые PASS не переносятся на новый commit.
 
-Не проверялись в этом окружении: реальный Telegram webhook, вызов внешнего LLM,
-Caddy/ACME на публичном домене и восстановление backup. Их нужно проверить на
-сервере по шагам выше.
+| Проверка | Дата и commit | Команда/источник | Результат |
+| --- | --- | --- | --- |
+| CI: build, `--analysis-only`, PostgreSQL, RabbitMQ, frontend, docker | 2026-12-06, `aa1dcc1` | [CI run 47696590829](https://github.com/Range18/TeamMemory/actions/runs/47696590829) | success |
+| Release: GHCR build/push + SSH Compose deploy | 2026-12-06, `2ee4198` (v0.3.0) | [Release run 47632522000](https://github.com/Range18/TeamMemory/actions/runs/47632522000) | success; CI для тега и вся цепочка не проверяются (#24) |
+| Метрики, HTTP/DB/Worker и живая связка сервисов | 2026-12-07, база `10b3659` | [metrics-validation.md](metrics-validation.md) | PASS в отдельном тестовом окружении |
+
+Историческая запись предыдущих этапов (не подтверждена в текущей ревизии):
+`dotnet build TeamMemory.sln` — 0 ошибок; `--analysis-only` — 4/4; полный прогон
+`AnalyticsService.Checks` с PostgreSQL — PASS; `npm ci && npm run build`;
+`docker compose config`; сборка четырёх Docker-образов; локальный smoke Dashboard
+(`/health`, Development-вход, список групп, дайджест, приём `NewTaskReported`).
+
+В этой задаче не проверялись: реальный Telegram webhook, вызов внешнего LLM,
+Caddy/ACME на публичном домене, восстановление backup, live rollout в minikube,
+полная цепочка после публичного cloud deploy и фактическое состояние branch protection.
+E3 подтверждает только успешный health-check Dashboard после предыдущего релиза.
 
 Официальные справочники: [порядок запуска Compose](https://docs.docker.com/compose/how-tos/startup-order/),
 [reverse proxy Caddy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy),

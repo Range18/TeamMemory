@@ -22,9 +22,9 @@ docker run --rm --network teammemory-metrics-checks_default --mount "type=bind,s
 Для брокерной проверки добавьте `--env ANALYTICS_CHECKS_RABBIT_HOST=rabbitmq --env ANALYTICS_CHECKS_RABBIT_PORT=5672` и режим `--rabbit-only`.
 После проверки: `docker compose -p teammemory-metrics-checks -f tests/AnalyticsService.Checks/docker-compose.yml down --volumes` — удаляются только данные этого тестового проекта.
 
-Фактические результаты метрик: [docs/metrics-validation.md](../../docs/metrics-validation.md). Старые ограничения/результаты ниже относятся к предыдущим этапам разработки.
+Фактические результаты метрик: [docs/metrics-validation.md](../../docs/metrics-validation.md) (7 декабря 2026, база `10b3659`). Старые ограничения/результаты ниже относятся к предыдущим этапам разработки.
 
-Расширенные сценарии контекста, очередей, ревизий, редактирований, сбоев и Dashboard перечислены в [матрице 38 сценариев](scenario-matrix.md). Их фактическое выполнение пока не подтверждено: локальный запуск блокирует Windows Application Control. Сборка не заменяет выполнение проверок.
+Расширенные сценарии контекста, очередей, ревизий, редактирований, сбоев и Dashboard перечислены в [матрице 38 сценариев](scenario-matrix.md). Локальное выполнение в Windows не подтверждено: Application Control блокирует запуск. Фактическое доказательство для CI: [run 47696590829](https://github.com/Range18/TeamMemory/actions/runs/47696590829) (2026-12-06, `aa1dcc1`) — job `backend` успешно выполнил `--analysis-only`, полный прогон с PostgreSQL и `--rabbit-only`. Это не локальный прогон и не заменяет PASS по каждой строке.
 
 Для настоящего RabbitMQ используется отдельный режим `--rabbit-only`, случайная тестовая очередь и publisher confirms. Адрес задаётся переменными `ANALYTICS_CHECKS_RABBIT_HOST`, `ANALYTICS_CHECKS_RABBIT_PORT` (5673), `ANALYTICS_CHECKS_RABBIT_USER` и `ANALYTICS_CHECKS_RABBIT_PASSWORD` (teammemory). Корневой `.env` не читается. PostgreSQL-проверки дополнительно создают отдельные БД для проверки старой схемы и Dashboard; база из пользовательской строки подключения не изменяется.
 
