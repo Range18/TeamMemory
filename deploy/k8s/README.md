@@ -1,149 +1,140 @@
-# TeamMemory в minikube
+# TeamMemory в Kubernetes
 
-Реализация Kubernetes-части [issue #8](https://github.com/Range18/TeamMemory/issues/8).
-Манифесты не меняют Compose, исходники .NET/React, схемы событий и рабочее облако.
-Все команды выполняются из корня репозитория. Скрипту нужен Python 3.11+ без сторонних пакетов.
+Production-контур — **k3s на Yandex Cloud VM**. Minikube в проекте больше не
+используется: регламент допускает «minikube или Yandex Cloud», а production
+разворачивается в Yandex Cloud. Для проверки точных release-образов workflow
+поднимает одноразовый **k3d**-кластер на GitHub-hosted runner.
 
-## Что разворачивается
+## Что где лежит
 
-| Ресурс | Назначение | Данные / доступ |
-| --- | --- | --- |
-| PostgreSQL 17 StatefulSet | Базы `analytics`, `group_dashboard` | PVC 5 Gi, Service 5432 |
-| RabbitMQ 4.4 StatefulSet | MassTransit, management API | PVC 2 Gi, стабильный `rabbit@rabbitmq-0`, Services 5672/15672 |
-| `database-init` Job | Идемпотентное создание двух баз | Не очищает существующие таблицы |
-| Analytics Deployment | Consumer, анализ, outbox и `/metrics` | Внутренний Service 8080; отдельные health probes пока не реализованы |
-| Dashboard Deployment | REST, авторизация, SignalR | Внутренний Service 8080 |
-| Ingestion Deployment | Telegram webhook → RabbitMQ | Внутренний Service 8080 |
-| Frontend Deployment | React и Kubernetes nginx-конфигурация | Service 80; `/api/telegram/webhook` → Ingestion, `/api/` и `/hubs/` → Dashboard |
-| Jaeger Deployment | OTLP 4317 и UI 16686 | In-memory, трейсы теряются при рестарте |
-| Prometheus Deployment | Метрики трёх сервисов и RabbitMQ | PVC 2 Gi; внутренний Service 9090, retention 7 дней / 1 GB |
-| Demo: mock-llm + smoke Job | Детерминированный анализ и проверка потока | Только синтетические данные, без Telegram/LLM API |
+| Путь | Назначение |
+| --- | --- |
+| `deploy/k8s/base` | Общие Deployment/StatefulSet/Service/ConfigMap/Job |
+| `deploy/k8s/overlays/cd-test` | Одноразовый тестовый namespace `teammemory-cd`: mock LLM, synthetic smoke, release-образы |
+| `deploy/k8s/overlays/production` | Namespace `teammemory`: Caddy + TLS, реальные секреты, `hostAliases` для Telegram Bot API |
+| `deploy/k8s/release.py` | Staged apply, smoke, readiness, rollback |
+| `deploy/scripts/release_gate.py` | Проверка успешного CI для точного SHA тега |
+| `deploy/scripts/check_branch_protection.py` | Проверка required check `ci-ok` |
+| `deploy/tests` | Тесты release gate и Kustomize-инвариантов |
 
-Все Services — внутренние ClusterIP/headless; NodePort, LoadBalancer и публичного Ingress нет.
-Frontend доступен через port-forward. Nginx использует DNS Kubernetes, а не Docker resolver.
-API и SignalR идут через один origin; URL SignalR с подписанным initData не пишется в nginx access log.
-Pod не получают service-account token; у всех контейнеров заданы requests/limits и время завершения.
-.NET-контейнеры остаются non-root. У инфраструктурных образов сохраняются штатные entrypoint/права для инициализации volumes.
+## Компоненты
 
-## Предварительные условия
+- PostgreSQL 17 StatefulSet, PVC 5 Gi, базы `analytics` и `group_dashboard`.
+- RabbitMQ 4.4 StatefulSet, PVC 2 Gi, management/metrics ports.
+- `database-init` Job создаёт базы.
+- Analytics Deployment — consumer, outbox, `/metrics`; HTTP health у него нет,
+  поэтому готовность проверяется через реальные RabbitMQ consumers и smoke.
+- Dashboard Deployment — REST, auth, SignalR, digest.
+- Ingestion Deployment — Telegram webhook.
+- Frontend Deployment — React + nginx.
+- Jaeger и Prometheus.
+- В test: mock-llm и `k8s-smoke` Job.
+- В production: Caddy на `hostPort` 80/443 с Let's Encrypt.
 
-- Docker Desktop с работающим Linux engine либо Docker Engine на Linux.
-- `minikube`, `kubectl` с Kustomize, Python 3.11+ в PATH.
-- Доступ к registry образов, NuGet и npm для сборки. Профилю выделяется 4 CPU и 6 GiB RAM; свободного места нужно больше суммарных 9 GiB PVC из-за образов и сборок.
-- Дефолтные minikube addons `storage-provisioner` и `default-storageclass` включены. Проверка: `minikube -p teammemory addons list`.
+## Секреты
 
-Скрипт использует выделенный профиль/context `teammemory` и namespace `teammemory`; **не использует текущий kubectl context**.
-Для другого изолированного окружения добавляйте `--profile NAME` перед подкомандой во всех командах.
-`start` может изменить текущий context самим minikube, но дальнейшие операции всегда указывают context явно.
+Production-секрет создаётся **один раз вручную** из
+[`secret.env.example`](secret.env.example) и не пересоздаётся workflow’ом.
+Скрипт сам раскладывает env-поля в ключи, которые ждут поды:
 
-## Быстрый запуск синтетического демо
-
-```text
-python deploy/k8s/minikube.py start
-python deploy/k8s/minikube.py build
-python deploy/k8s/minikube.py secrets --demo
-python deploy/k8s/minikube.py deploy --demo
-python deploy/k8s/minikube.py smoke --restart-stateful
-python deploy/k8s/minikube.py status
+```bash
+python deploy/k8s/release.py secrets --mode production --file .local/k8s.env
 ```
 
-`build` собирает четыре существующих Dockerfile прямо в image store minikube: отдельные `image load`/push не нужны.
-Теги — `teammemory/{analytics,dashboard,ingestion,frontend}:k8s-local`, pull policy — IfNotPresent.
-Повторный `deploy` перезапускает приложения, чтобы они получили заново собранные локальные образы и env.
+Повторный запуск не меняет существующий Secret. Для осознанной ротации есть
+`--replace`.
 
-`secrets --demo` генерирует случайные пароли БД/MQ, Erlang cookie, webhook secret и **нерабочий синтетический bot token**.
-Значения передаются в Secret через stdin, не печатаются и не сохраняются в файл.
-Повторный запуск setup при существующем Secret завершается ошибкой: нельзя случайно поменять пароль уже инициализированного volume.
-Обычный повторный запуск — `build` при изменении кода, затем `deploy --demo`; команду `secrets` повторять не нужно.
+Для GHCR нужен `ghcr-pull` Secret, если packages приватные. Workflow обновляет
+его только при наличии GitHub Secret `GHCR_TOKEN`; иначе Secret должен уже
+существовать. Значения секретов не печатаются.
 
-`deploy` применяет Kustomize по метке `teammemory.io/stage`:
+## Первый запуск на Yandex Cloud VM
 
-1. Namespace, ConfigMaps, Services, PostgreSQL, RabbitMQ, Jaeger, Prometheus и demo LLM; ожидает rollout.
-2. Пересоздаёт только завершённый/старый `database-init` Job, ждёт его успешного завершения.
-3. Применяет/перезапускает Analytics и Dashboard, ждёт rollout и реальные consumers очередей `TelegramMessageCreated` и `GroupRegistration` в RabbitMQ.
-4. Применяет/перезапускает Ingestion и frontend. При неуспехе предыдущего этапа следующие ресурсы не применяются.
+1. VM: 4 vCPU / 8 GB / 40 GB. В текущем облаке квоты уже увеличены.
+2. Установить k3s с отключёнными Traefik и servicelb, чтобы Caddy занял 80/443:
+   `--disable traefik --disable servicelb`.
+3. Убедиться, что local-path storage class доступен: `kubectl get storageclass`.
+4. Создать namespace и Secret:
+   ```bash
+   python deploy/k8s/release.py secrets --mode production --file .local/k8s.env
+   ```
+5. Зарегистрировать self-hosted GitHub runner с меткой `teammemory-k8s`.
+   Kubeconfig положить в GitHub Secret `K8S_KUBECONFIG`, а не в репозиторий.
+6. Добавить в GitHub:
+   - Secret `K8S_KUBECONFIG` — kubeconfig runner’а;
+   - Secret `GHCR_TOKEN` — read:packages, если GHCR приватный;
+   - Secret `BRANCH_PROTECTION_TOKEN` — admin read, если нужно подтвердить
+     branch protection;
+   - Environment `production` с required reviewers.
+7. Запустить Release с тегом `vX.Y.Z`.
 
-Порядок нужен при первом старте: публикация до создания durable bindings может потерять событие.
-При обновлении уже существующий Ingestion продолжает работать; это не реализация zero-downtime/атомарного релиза.
-`apply -k` всего каталога вручную пригоден для просмотра желаемого состояния, но **не заменяет** staged deploy на пустом кластере.
+## Как проходит Release
 
-## Проверка REST, SignalR и сохранности
+1. `verify-ci` разрешает тег в commit SHA и через GitHub API проверяет
+   последний push-run `ci.yml` для `main` с этим SHA:
+   - run завершён;
+   - conclusion `success`;
+   - job `ci-ok` успешен.
+   Pending/failure/cancelled/отсутствие run блокируют release.
+2. `build` собирает и пушит четыре образа с тегом релиза, сохраняет digest.
+3. `deploy-k8s-test` на GitHub-hosted runner:
+   - поднимает одноразовый k3d;
+   - загружает ровно те образы, которые только что запушены;
+   - деплоит `overlays/cd-test` в `teammemory-cd`;
+   - запускает synthetic smoke и rollback-check;
+   - удаляет кластер.
+4. `deploy-k8s-production` на self-hosted runner:
+   - environment `production` с ручным подтверждением;
+   - деплоит `overlays/production` по digest;
+   - ждёт rollout, consumers, readiness;
+   - проверяет публичный HTTPS;
+   - при падении делает `kubectl rollout undo`.
 
-Smoke выполняется Kubernetes Job внутри demo-профиля. Он:
+## Smoke
 
-1. Проверяет frontend, HTTP 401 без initData и `/api/auth/me` с корректной подписью синтетического токена. Development bypass выключен.
-2. Выполняет настоящий SignalR negotiate, авторизованный WebSocket upgrade и JSON handshake через nginx.
-3. Посылает синтетический `chat_shared` в настоящий webhook и ждёт зарегистрированную группу через REST.
-4. Посылает сообщение дважды, проверяя webhook secret и одинаковый EventId; mock LLM возвращает изменение с действительным evidence ID/автором.
-5. Ждёт `DigestUpdated` через SignalR и **ровно одну** задачу/событие в дайджесте. Отдельно проверяет SQL: одна задача, inbox-запись и applied-батч в Analytics.
-6. Публикует persistent marker в отдельную durable RabbitMQ-очередь. С `--restart-stateful` перезапускает PostgreSQL/RabbitMQ и приложения-consumers, после чего повторно проверяет данные и marker; затем удаляет только marker-очередь.
+`k8s-smoke` Job проверяет:
 
-Проверка отклоняется для Secret/конфигурации live-окружения. Внешние Telegram/LLM API не вызываются.
-Mock принимает только сообщения с префиксом `K8S smoke ` и не является заменой настоящей модели.
-Синтетические записи БД остаются для диагностики и исчезнут при явном удалении окружения.
-Без `--restart-stateful` smoke проверяет тот же поток и marker без перезапуска StatefulSets.
-Сбойный Job сохраняется с логами; следующий запуск создаёт новый run ID. Неуспешный прогон может оставить свою `k8s-smoke-*` marker-очередь.
+- frontend 200;
+- Dashboard `/health/live` и `/health/ready`;
+- `/api/auth/me` без initData → 401;
+- корректный Telegram initData → 200;
+- SignalR negotiate;
+- consumers `TelegramMessageCreated` и `GroupRegistration` в RabbitMQ;
+- `chat_shared` → группа в Dashboard;
+- synthetic сообщение → Ingestion → RabbitMQ → Analytics → mock LLM →
+  PostgreSQL → digest;
+- SQL: ровно одна задача, один inbox-event и один applied batch.
 
-```text
-kubectl --context teammemory -n teammemory port-forward service/frontend 8088:80
-kubectl --context teammemory -n teammemory port-forward service/jaeger 16686:16686
+Dashboard `/health` не считается доказательством успешного релиза. Если
+Analytics или RabbitMQ сломаны, smoke падает.
+
+## Rollback
+
+- Автоматически: `deploy --rollback-on-failure` для production.
+- Вручную:
+  ```bash
+  python deploy/k8s/release.py rollback --mode production
+  ```
+- Проверка механики: `rollback-check` деплоит заведомо отсутствующий образ,
+  ждёт падения rollout, делает `kubectl rollout undo` и повторяет smoke.
+
+На первом production-деплое истории ревизий ещё нет, поэтому автоматический
+rollback возможен со второго релиза. Это ограничение явно фиксируется в отчёте.
+
+## Локальная проверка без кластера
+
+```bash
+kubectl kustomize deploy/k8s/overlays/cd-test > /tmp/cd-test.yaml
+kubectl kustomize deploy/k8s/overlays/production > /tmp/production.yaml
+kubeconform -strict -summary -ignore-missing-schemas /tmp/cd-test.yaml /tmp/production.yaml
+python -m unittest discover -s deploy/tests -v
 ```
 
-Открыть frontend: `http://localhost:8088`, Jaeger: `http://localhost:16686`.
-Обычный браузер без подписанного Telegram initData получит 401 при запросе данных — это ожидаемо.
-Проверку авторизованных REST/SignalR выполняет smoke; подмена UI или обход auth не требуется.
+## Диагностика
 
-## Секреты и реальные интеграции
-
-Используйте **другой профиль** для реального bot token/LLM и никогда не запускайте там demo smoke.
-Скопируйте `secret.env.example` в игнорируемый `.local/k8s.env`, заполните значения локально.
-Пароли с `;`/кавычками корректно экранируются в Npgsql connection strings. Файл — простые `KEY=value`, без shell expansion, многострочных значений и повторяющихся ключей.
-
-```text
-python deploy/k8s/minikube.py --profile teammemory-live start
-python deploy/k8s/minikube.py --profile teammemory-live build
-python deploy/k8s/minikube.py --profile teammemory-live secrets --file .local/k8s.env
-python deploy/k8s/minikube.py --profile teammemory-live deploy
-```
-
-`base/config.yaml` содержит только несекретные env-настройки: DB/MQ host, telemetry, параметры анализа и LLM endpoint/model.
-Для своего endpoint/model создайте отдельный Kustomize overlay поверх base с patch ConfigMap; применяйте такой overlay теми же этапами.
-Основной скрипт поддерживает два готовых варианта — base и demo. Не патчьте ConfigMap перед `deploy`: base может вернуть значения из манифеста.
-Secret содержит DB/MQ/Telegram/LLM credentials; workloads получают только нужные им ключи через secretKeyRef.
-Обновление существующих DB/MQ credentials требует согласованной ротации в приложении и хранилищах; изменение одного Secret не меняет пользователя в существующей БД/брокере.
-Ограничьте доступ к Kubernetes Secret/RBAC и файлу локальных значений; base64 в API Secret — не шифрование.
-
-Оба профиля работают в Production. Ни старт pod, ни deploy **не регистрируют Telegram webhook**.
-Для реального Telegram отдельно настройте внешний HTTPS origin/tunnel на frontend, SecretToken и `WEBHOOK_BASE_URL`, затем явно выполните maintenance-команду Ingestion `--register-telegram-webhook` по инструкции существующего деплоя.
-Не запускайте два окружения с одним реальным ботом. Публичный Ingress/TLS и автоматический CD входят в отдельную задачу #24.
-
-## Probes и оставшаяся зависимость
-
-Dashboard/Ingestion используют существующие `/health/live` и `/health/ready`, с startupProbe для долгого старта; readiness MassTransit отражает состояние bus.
-Startup/liveness не подменяют проверку SQL-запроса, а PostgreSQL пока не включён в Dashboard readiness.
-Для PostgreSQL/RabbitMQ используются штатные exec probes, для Jaeger — TCP UI, для frontend/mock LLM — HTTP.
-Analytics имеет HTTP-host для `/metrics`, но этот endpoint не доказывает готовность Worker и не используется как probe. Его Kubernetes Ready означает только запущенный контейнер; проверка реального consumer в deploy даёт дополнительное подтверждение работы.
-Полноценные health/probes Worker, DB readiness и переход сервисов с 8080 на 80 остаются [задачей #17](https://github.com/Range18/TeamMemory/issues/17). Её нельзя считать выполненной этими манифестами.
-Grace period .NET pod — 60 секунд: больше текущих timeout завершения хостов (30/45 секунд); Kubernetes посылает SIGTERM непосредственно существующему dotnet entrypoint.
-
-## Остановка и удаление
-
-```text
-python deploy/k8s/minikube.py stop
-python deploy/k8s/minikube.py deploy --demo
-```
-
-`stop` останавливает workloads/Jobs, сохраняя namespace, Secret и PVC. Для продолжения использовать тот же профиль и режим base/demo.
-`minikube -p teammemory stop` также сохраняет профиль и его диски, но останавливает сам кластер.
-Default StatefulSet PVC retention — Retain: удаление/перезапуск pod и scale-to-zero не удаляют volumes.
-Minikube hostPath storage предназначено для одного локального узла, не заменяет production storage/backup.
-
-**Удаление данных необратимо:** `python deploy/k8s/minikube.py destroy --destroy-data` удаляет namespace вместе с PVC и Secrets.
-`minikube -p teammemory delete` удалит и профиль/его storage. `kubectl delete -k ...` тоже удаляет Namespace, поэтому это **не** команда обычной остановки/обновления.
-Сначала сделайте backup, если данные нужны. Не восстанавливайте volumes рабочего облака в demo.
-
-## Проверки без кластера
-
-```text
-kubectl kustomize deploy/k8s/base
+```bash
+kubectl -n teammemory get pods,deployments,statefulsets,jobs,svc,pvc
+kubectl -n teammemory logs deployment/analytics --tail=200
+kubectl -n teammemory logs deployment/dashboard --tail=200
+kubectl -n teammemory exec rabbitmq-0 -- rabbitmqctl -q list_queues name consumers messages_ready
 ```

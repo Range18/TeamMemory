@@ -70,7 +70,9 @@ up{job="analytics"}              1
 Полный Linux-прогон использовал команду из README с `--network teammemory-metrics-checks_default`, тестовой connection string и mount собранного каталога checks.
 Временные smoke-файлы находятся в игнорируемом `.local/metrics-smoke`; это диагностические артефакты этой сессии, не часть runtime или CI.
 
-Живой rollout в minikube не выполнялся: minikube отсутствует в PATH. Kubernetes проверен рендером и схемами, но не реальным PVC/probes/rollout.
+Живой rollout в minikube не выполнялся: на момент этой проверки minikube отсутствовал в PATH.
+Сейчас minikube удалён из проекта; актуальный K8s-контур — k3s в Yandex Cloud, его проверка
+выполняется в Release workflow и не переносит старые PASS на новый commit.
 Публичный cloud deploy, новый удалённый CI run и Kerberos не проверялись. Полноценные health/readiness Worker остаются отдельной задачей #17.
 
 После проверки оба временных Compose projects удалены через `down --volumes`; работающих тестовых контейнеров не осталось. Рабочие volumes/БД не удалялись.

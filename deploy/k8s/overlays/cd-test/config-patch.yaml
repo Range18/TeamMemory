@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: teammemory-config
+data:
+  TEAMMEMORY_DEMO: "true"
+  Telegram__SourceInstance: cd-test
+  LlmApi__Endpoint: http://mock-llm:8080/chat/completions
+  LlmApi__Model: smoke
+  LlmApi__ApiKey: synthetic-only
+  LlmApi__TimeoutSeconds: "30"
+  LlmApi__UseJsonMode: "true"
+  Analytics__PollSeconds: "2"
+  Analytics__IdleSeconds: "5"
+  Analytics__MaxWaitSeconds: "30"
+  Analytics__MaxMessages: "20"
+  Analytics__MaxAttempts: "2"
+  WEBHOOK_BASE_URL: ""
