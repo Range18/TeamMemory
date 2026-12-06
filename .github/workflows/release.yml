@@ -20,11 +20,37 @@ env:
 
 permissions:
   contents: read
+  actions: read
+  checks: read
   packages: write
 
 jobs:
+  verify-ci:
+    name: verify-ci
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.gate.outputs.sha }}
+    steps:
+      # Use the trusted default branch for the gate, never code from the tag.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Require successful CI for the exact tag SHA
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python deploy/scripts/release_gate.py \
+            --tag "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --branch main \
+            --workflow ci.yml
+
   build:
     name: build (${{ matrix.name }})
+    needs: verify-ci
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -43,16 +69,17 @@ jobs:
             context: ./frontend
             file: frontend/Dockerfile
     steps:
-      - name: Validate release tag
-        run: |
-          if ! [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
-            echo "Invalid release tag: $RELEASE_TAG"
-            exit 1
-          fi
-
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          ref: ${{ needs.verify-ci.outputs.sha }}
+          fetch-depth: 0
+
+      - name: Verify the tag still points to the gated SHA
+        env:
+          GATED_SHA: ${{ needs.verify-ci.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-list -n1 "refs/tags/$RELEASE_TAG")" = "$GATED_SHA"
 
       - uses: docker/setup-buildx-action@v3
 
@@ -63,6 +90,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
@@ -72,71 +100,176 @@ jobs:
           cache-from: type=gha,scope=release-${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=release-${{ matrix.name }}
 
-  deploy:
-    name: deploy
-    needs: build
+      - name: Record immutable digest
+        run: |
+          mkdir -p digests
+          printf '%s=%s\n' "${{ matrix.name }}" "${{ steps.build.outputs.digest }}" > "digests/${{ matrix.name }}.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-digest-${{ matrix.name }}
+          path: digests/${{ matrix.name }}.txt
+          if-no-files-found: error
+
+  deploy-k8s-test:
+    name: deploy-k8s-test (ephemeral k3d)
+    needs: [verify-ci, build]
     runs-on: ubuntu-latest
+    environment: k8s-test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify-ci.outputs.sha }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: image-digest-*
+          path: digests
+          merge-multiple: true
+
+      - name: Install k3d
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh | bash
+
+      - name: Create ephemeral cluster
+        run: |
+          k3d cluster create teammemory-cd --agents 0 --wait --timeout 5m \
+            --k3s-arg "--disable=traefik@server:0" \
+            --k3s-arg "--disable=servicelb@server:0"
+
+      - name: Load exact release images
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for service in analytics dashboard ingestion frontend; do
+            image="$IMAGE_NAMESPACE-$service:$RELEASE_TAG"
+            docker pull "$image"
+            k3d image import -c teammemory-cd "$image"
+          done
+
+      - name: Deploy, smoke and verify rollback
+        run: |
+          set -euo pipefail
+          python deploy/k8s/release.py delete-test --context k3d-teammemory-cd
+          python deploy/k8s/release.py deploy \
+            --mode cd-test \
+            --context k3d-teammemory-cd \
+            --namespace teammemory-cd \
+            --pin tag \
+            --tag "$RELEASE_TAG"
+          python deploy/k8s/release.py smoke \
+            --mode cd-test \
+            --context k3d-teammemory-cd \
+            --namespace teammemory-cd
+          python deploy/k8s/release.py rollback-check \
+            --mode cd-test \
+            --context k3d-teammemory-cd \
+            --namespace teammemory-cd \
+            --tag "$RELEASE_TAG"
+
+      - name: Delete ephemeral cluster
+        if: always()
+        run: k3d cluster delete teammemory-cd || true
+
+  deploy-k8s-production:
+    name: deploy-k8s-production (Yandex Cloud k3s)
+    needs: [verify-ci, build, deploy-k8s-test]
+    runs-on: [self-hosted, linux, x64, teammemory-k8s]
     environment: production
     steps:
-      - name: Check required secrets
-        env:
-          VM_HOST: ${{ secrets.VM_HOST }}
-          VM_USER: ${{ secrets.VM_USER }}
-          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
-        run: |
-          test -n "$VM_HOST" || { echo "Missing secret VM_HOST"; exit 1; }
-          test -n "$VM_USER" || { echo "Missing secret VM_USER"; exit 1; }
-          test -n "$VM_SSH_KEY" || { echo "Missing secret VM_SSH_KEY"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify-ci.outputs.sha }}
 
-      - name: Deploy over SSH
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: image-digest-*
+          path: digests
+          merge-multiple: true
+
+      - name: Configure kubeconfig
         env:
-          VM_HOST: ${{ secrets.VM_HOST }}
-          VM_USER: ${{ secrets.VM_USER }}
-          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
-          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
+          K8S_KUBECONFIG: ${{ secrets.K8S_KUBECONFIG }}
         run: |
           set -euo pipefail
-          install -d -m 700 "$HOME/.ssh"
-          printf '%s\n' "$VM_SSH_KEY" > "$HOME/.ssh/id_ed25519"
-          chmod 600 "$HOME/.ssh/id_ed25519"
-          if [ -n "${VM_KNOWN_HOSTS:-}" ]; then
-            printf '%s\n' "$VM_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          test -n "$K8S_KUBECONFIG" || { echo "Missing secret K8S_KUBECONFIG"; exit 1; }
+          install -d -m 700 "$RUNNER_TEMP/teammemory-kube"
+          printf '%s' "$K8S_KUBECONFIG" > "$RUNNER_TEMP/teammemory-kube/config"
+          chmod 600 "$RUNNER_TEMP/teammemory-kube/config"
+          echo "KUBECONFIG=$RUNNER_TEMP/teammemory-kube/config" >> "$GITHUB_ENV"
+
+      - name: Check cluster access
+        run: |
+          kubectl version --client
+          kubectl get nodes
+
+      - name: Ensure GHCR pull Secret when a token is configured
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          if [ -n "${GHCR_TOKEN:-}" ]; then
+            python deploy/k8s/release.py secrets \
+              --mode production \
+              --pull-only \
+              --ghcr-username "${{ github.actor }}" \
+              --ghcr-token "$GHCR_TOKEN"
           else
-            ssh-keyscan -H "$VM_HOST" >> "$HOME/.ssh/known_hosts"
+            echo "GHCR_TOKEN is not configured; an existing ghcr-pull Secret is required."
           fi
-          ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=20 "$VM_USER@$VM_HOST" \
-            "RELEASE_TAG='$RELEASE_TAG' bash -s" <<'EOF'
-          set -euo pipefail
-          cd ~/TeamMemory
-          if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-            echo "VM working tree has local changes; refusing to deploy"
-            git status --short
-            exit 1
-          fi
-          git fetch --tags --force
-          git checkout --detach "$RELEASE_TAG"
-          sudo env APP_IMAGE_TAG="$RELEASE_TAG" docker compose \
-            --env-file .env.production \
-            -f docker-compose.production.yml \
-            -f docker-compose.release.yml pull
-          sudo env APP_IMAGE_TAG="$RELEASE_TAG" docker compose \
-            --env-file .env.production \
-            -f docker-compose.production.yml \
-            -f docker-compose.release.yml up -d --no-build
-          sudo docker compose --env-file .env.production \
-            -f docker-compose.production.yml ps
-          EOF
 
-      - name: Health check
+      - name: Deploy production with digest-pinned images
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
         run: |
           set -euo pipefail
-          for attempt in $(seq 1 24); do
+          python deploy/k8s/release.py deploy \
+            --mode production \
+            --images-dir digests \
+            --pin digest \
+            --tag "$RELEASE_TAG" \
+            --ghcr-username "${{ github.actor }}" \
+            --ghcr-token "$GHCR_TOKEN" \
+            --rollback-on-failure
+          python deploy/k8s/release.py health --mode production
+
+      - name: Check public HTTPS endpoint
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
             if curl -fsS --max-time 10 https://81-26-181-247.sslip.io/health >/dev/null; then
-              echo "Health check passed"
+              echo "Public HTTPS health check passed"
               exit 0
             fi
             echo "Attempt $attempt failed; retrying in 5s"
             sleep 5
           done
-          echo "Health check failed"
+          echo "Public HTTPS health check failed"
           exit 1
+
+      - name: Roll back on failure
+        if: failure()
+        run: python deploy/k8s/release.py rollback --mode production || true
+
+      - name: Remove temporary kubeconfig
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/teammemory-kube"
+
+  verify-branch-protection:
+    name: verify-branch-protection
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Check required ci-ok check
+        env:
+          BRANCH_PROTECTION_TOKEN: ${{ secrets.BRANCH_PROTECTION_TOKEN }}
+        run: |
+          python deploy/scripts/check_branch_protection.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --branch main \
+            --check ci-ok
