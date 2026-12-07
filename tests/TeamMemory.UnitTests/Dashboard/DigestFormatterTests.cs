@@ -39,6 +39,19 @@ public sealed class DigestFormatterTests
     }
 
     [Fact]
+    public void ShowsEmployeeNameInsteadOfIdWhenPresent()
+    {
+        var item = Event("new", "new_task", "Task", null, Now);
+        item.EmployeeName = "gorigorioo";
+        var options = new DigestOptions { Template = "{{new_tasks}}" };
+
+        var digest = DigestFormatter.Format(-100, "Team", Date, options, [item], Now);
+
+        Assert.Contains("• Task — gorigorioo.", digest.Text);
+        Assert.DoesNotContain("сотрудник 7", digest.Text);
+    }
+
+    [Fact]
     public void UsesEmptySectionPlaceholder()
     {
         var options = new DigestOptions

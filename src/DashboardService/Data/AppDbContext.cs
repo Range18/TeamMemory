@@ -51,6 +51,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         analyticsEvent.Property(e => e.ChatId).HasColumnName("chat_id");
         analyticsEvent.Property(e => e.TaskId).HasColumnName("task_id");
         analyticsEvent.Property(e => e.EmployeeId).HasColumnName("employee_id");
+        analyticsEvent.Property(e => e.EmployeeName).HasColumnName("employee_name").HasMaxLength(200);
         analyticsEvent.Property(e => e.Kind).HasColumnName("kind");
         analyticsEvent.Property(e => e.Title).HasColumnName("title");
         analyticsEvent.Property(e => e.Description).HasColumnName("description");

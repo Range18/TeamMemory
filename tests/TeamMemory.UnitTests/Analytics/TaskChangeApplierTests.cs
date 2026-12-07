@@ -47,7 +47,22 @@ public sealed class TaskChangeApplierTests
             Assert.Equal(task.Id, analyticsEvent.TaskId);
             Assert.Equal(input.TeamId, analyticsEvent.TeamId);
             Assert.Equal(input.BatchId.ToString(), analyticsEvent.CorrelationId);
+            Assert.Equal("developer", analyticsEvent.EmployeeName);
         });
+    }
+
+    [Fact]
+    public void UsesParticipantNameWhenAssigneeHasNoIncomingMessage()
+    {
+        var input = Input() with { Participants = [new AnalysisParticipant(8, ["bob", "Bob Smith"])] };
+        var task = ExistingTask(input);
+        task.EmployeeId = 8;
+        input = input with { Tasks = [task] };
+
+        var result = Apply(input, Change(input, "record_progress") with { TaskId = task.Id, Description = "Progress" });
+
+        var update = Assert.Single(result.Events.OfType<TaskUpdated>());
+        Assert.Equal("bob", update.EmployeeName);
     }
 
     [Fact]

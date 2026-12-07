@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS analytics_events (
     received_at_utc timestamptz NOT NULL
 );
 ALTER TABLE analytics_events DROP COLUMN IF EXISTS team_id;
+ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS employee_name text;
 CREATE INDEX IF NOT EXISTS ix_analytics_events_chat_date ON analytics_events(chat_id, occurred_at_utc);
 CREATE TABLE IF NOT EXISTS digest_notifications (
     event_id uuid PRIMARY KEY REFERENCES analytics_events(event_id) ON DELETE CASCADE,

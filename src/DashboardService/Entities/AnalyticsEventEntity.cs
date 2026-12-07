@@ -6,6 +6,7 @@ public sealed class AnalyticsEventEntity
     public long? ChatId { get; set; }
     public Guid TaskId { get; set; }
     public long EmployeeId { get; set; }
+    public string? EmployeeName { get; set; }
     public required string Kind { get; set; }
     public required string Title { get; set; }
     public required string Description { get; set; }
