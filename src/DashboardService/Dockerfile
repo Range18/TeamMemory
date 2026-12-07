@@ -3,12 +3,14 @@ WORKDIR /source
 COPY global.json ./
 COPY shared/Shared.Contracts/Shared.Contracts.csproj shared/Shared.Contracts/
 COPY shared/Shared.Observability/Shared.Observability.csproj shared/Shared.Observability/
+COPY shared/Shared.Web/Shared.Web.csproj shared/Shared.Web/
 COPY src/DashboardService/DashboardService.csproj src/DashboardService/
 RUN dotnet restore src/DashboardService/DashboardService.csproj
 
 FROM restore AS build
 COPY shared/Shared.Contracts/ shared/Shared.Contracts/
 COPY shared/Shared.Observability/ shared/Shared.Observability/
+COPY shared/Shared.Web/ shared/Shared.Web/
 COPY src/DashboardService/ src/DashboardService/
 RUN dotnet build src/DashboardService/DashboardService.csproj -c Release --no-restore
 

@@ -17,6 +17,12 @@
 	handle /api/* {
 		reverse_proxy dashboard:80
 	}
+	handle /api/tasks {
+		reverse_proxy analytics:80
+	}
+	handle /api/tasks/* {
+		reverse_proxy analytics:80
+	}
 	handle /hubs/* {
 		reverse_proxy dashboard:80
 	}

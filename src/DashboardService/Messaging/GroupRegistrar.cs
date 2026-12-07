@@ -47,6 +47,7 @@ public sealed class GroupRegistrar(
         var managerLinked = false;
         if (managerTelegramId is long managerId)
         {
+            await VerifiedUserStore.Ensure(db, managerId, DateTimeOffset.UtcNow, cancellationToken);
             managerLinked = await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO "group_managers" (chat_id, manager_telegram_id, connected_at_utc)
                 VALUES ({chatId}, {managerId}, {DateTimeOffset.UtcNow})

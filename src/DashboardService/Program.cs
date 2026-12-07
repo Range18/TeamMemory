@@ -12,9 +12,12 @@ using OpenTelemetry.Trace;
 using Shared.Contracts.Analytics;
 using Shared.Observability;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Shared.Web;
+using Shared.Web.Authentication;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddTeamMemoryLogging("teammemory-dashboard");
+builder.Services.AddTeamMemoryHttpErrors();
 builder.Services.AddTeamMemoryMetrics("teammemory-dashboard");
 builder.AddTeamMemoryTracing("teammemory-dashboard", tracing =>
 {
@@ -34,6 +37,7 @@ var connectionString = builder.Configuration.GetConnectionString("Postgres")
 
 builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddSingleton<TelegramInitDataValidator>();
+builder.Services.AddScoped<IVerifiedTelegramUserStore, VerifiedUserStore>();
 builder.Services.AddSingleton<GroupAccessPolicy>();
 builder.Services.AddSingleton<TelegramChatRequestService>();
 builder.Services.AddControllers();
@@ -117,29 +121,13 @@ builder.Services.AddTeamMemoryInitialization(async (services, ct) =>
     await using (var scope = services.CreateAsyncScope())
     {
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await db.Database.EnsureCreatedAsync(ct);
-
-        await db.Database.ExecuteSqlRawAsync("""
-        CREATE TABLE IF NOT EXISTS group_managers (
-            chat_id bigint NOT NULL REFERENCES groups(chat_id) ON DELETE CASCADE,
-            manager_telegram_id bigint NOT NULL,
-            connected_at_utc timestamp with time zone NOT NULL,
-            CONSTRAINT pk_group_managers PRIMARY KEY (chat_id, manager_telegram_id)
-        );
-        CREATE INDEX IF NOT EXISTS ix_group_managers_manager_telegram_id
-            ON group_managers (manager_telegram_id);
-        """, ct);
-        using var schemaStream = typeof(AppDbContext).Assembly.GetManifestResourceStream("DashboardService.Data.digest-schema.sql")!;
-        using var schemaReader = new StreamReader(schemaStream);
-        await using var schemaTransaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7421983103)", ct);
-        await db.Database.ExecuteSqlRawAsync(await schemaReader.ReadToEndAsync(ct), ct);
-        await schemaTransaction.CommitAsync(ct);
+        await DashboardSchema.Initialize(db, ct);
     }
 });
 
 var app = builder.Build();
 app.UseTeamMemoryCorrelation();
+app.UseTeamMemoryHttpErrors();
 app.UseTeamMemoryMetrics();
 app.UseTeamMemoryHealth();
 
@@ -155,3 +143,5 @@ app.MapHub<GroupsHub>("/hubs/groups").RequireAuthorization();
 app.Run();
 
 public partial class Program;
+
+namespace DashboardService { public sealed class ApiEntryPoint; }

@@ -7,4 +7,6 @@ public sealed class TaskEntity
     public long EmployeeId { get; set; }
     public int Version { get; set; }
     public string State { get; set; } = "";
+    public bool Archived { get; set; }
+    public string? CreateFingerprint { get; set; }
 }

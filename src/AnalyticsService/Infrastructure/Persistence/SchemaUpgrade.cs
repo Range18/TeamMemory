@@ -3,6 +3,10 @@ namespace AnalyticsService.Infrastructure.Persistence;
 public static class SchemaUpgrade
 {
     public const string Sql = """
+        ALTER TABLE tasks ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
+        ALTER TABLE tasks ADD COLUMN IF NOT EXISTS create_fingerprint text;
+        ALTER TABLE task_changes ADD COLUMN IF NOT EXISTS actor_telegram_id bigint;
+        CREATE INDEX IF NOT EXISTS ix_tasks_team_archive_id ON tasks(team_id,archived,id);
         ALTER TABLE inbox_events ADD COLUMN IF NOT EXISTS message_version bigint NOT NULL DEFAULT 0;
         ALTER TABLE inbox_events ADD COLUMN IF NOT EXISTS source_revision bigint NOT NULL DEFAULT 0;
         ALTER TABLE inbox_events ADD COLUMN IF NOT EXISTS superseded boolean NOT NULL DEFAULT false;

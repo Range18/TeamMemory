@@ -45,8 +45,10 @@ class ManifestTests(unittest.TestCase):
             service = next(doc for doc in documents if doc.get("kind") == "Service" and doc["metadata"]["name"] == name)
             self.assertEqual(service["spec"]["ports"][0]["port"], 80)
         frontend = (ROOT / "deploy/k8s/base/nginx.conf").read_text(encoding="utf-8")
-        for private_endpoint in ("analytics:", "location /metrics"):
+        for private_endpoint in ("location /metrics", "location /health/analytics"):
             self.assertNotIn(private_endpoint, frontend)
+        self.assertIn("location ~ ^/api/tasks(?:/|$)", frontend)
+        self.assertEqual(frontend.count("proxy_pass http://analytics:80"), 1)
 
     def test_cd_test_overlay_renders(self):
         output = render(ROOT / "deploy/k8s/overlays/cd-test")

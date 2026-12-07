@@ -3,12 +3,14 @@ WORKDIR /source
 COPY global.json ./
 COPY shared/Shared.Contracts/Shared.Contracts.csproj shared/Shared.Contracts/
 COPY shared/Shared.Observability/Shared.Observability.csproj shared/Shared.Observability/
+COPY shared/Shared.Web/Shared.Web.csproj shared/Shared.Web/
 COPY src/IngestionService/IngestionService.csproj src/IngestionService/
 RUN dotnet restore src/IngestionService/IngestionService.csproj
 
 FROM restore AS build
 COPY shared/Shared.Contracts/ shared/Shared.Contracts/
 COPY shared/Shared.Observability/ shared/Shared.Observability/
+COPY shared/Shared.Web/ shared/Shared.Web/
 COPY src/IngestionService/ src/IngestionService/
 RUN dotnet build src/IngestionService/IngestionService.csproj -c Release --no-restore
 

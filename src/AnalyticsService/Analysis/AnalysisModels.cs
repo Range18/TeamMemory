@@ -86,6 +86,7 @@ public sealed record AnalysisExternalObject(string Reference, bool Verified, str
 
 public sealed class TrackedTask
 {
+    public bool Archived { get; set; }
     public Guid Id { get; set; }
     public string TeamId { get; set; } = "";
     public long EmployeeId { get; set; }

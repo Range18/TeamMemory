@@ -17,18 +17,15 @@ public sealed class GroupsController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly TelegramChatRequestService _telegramChatRequestService;
-    private readonly ILogger<GroupsController> _logger;
     private readonly GroupAccessPolicy _access;
 
     public GroupsController(
         AppDbContext db,
         TelegramChatRequestService telegramChatRequestService,
-        ILogger<GroupsController> logger,
         GroupAccessPolicy access)
     {
         _db = db;
         _telegramChatRequestService = telegramChatRequestService;
-        _logger = logger;
         _access = access;
     }
 
@@ -97,27 +94,11 @@ public sealed class GroupsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status502BadGateway)]
     public async Task<ActionResult<ConnectGroupRequestDto>> CreateConnectRequest(CancellationToken cancellationToken)
     {
-        try
-        {
-            var managerTelegramId = GetManagerTelegramId();
-            var preparedButtonId = await _telegramChatRequestService
-                .CreatePreparedButtonAsync(managerTelegramId, cancellationToken);
+        var managerTelegramId = GetManagerTelegramId();
+        var preparedButtonId = await _telegramChatRequestService
+            .CreatePreparedButtonAsync(managerTelegramId, cancellationToken);
 
-            return Ok(new ConnectGroupRequestDto(preparedButtonId));
-        }
-        catch (InvalidOperationException exception)
-        {
-            return Problem(
-                detail: exception.Message,
-                statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
-        catch (Exception exception)
-        {
-            _logger.LogError(exception, "Could not prepare Telegram group selection button.");
-            return Problem(
-                detail: "Не удалось подготовить выбор группы в Telegram.",
-                statusCode: StatusCodes.Status502BadGateway);
-        }
+        return Ok(new ConnectGroupRequestDto(preparedButtonId));
     }
 
     private long GetManagerTelegramId()

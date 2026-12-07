@@ -2,6 +2,7 @@ using System.Security.Claims;
 using GroupDashboard.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Shared.Web;
 
 namespace GroupDashboard.Api.Controllers;
 
@@ -15,7 +16,7 @@ public sealed class DigestsController(GroupDigestService service) : ControllerBa
     {
         if (!long.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var managerId) || managerId <= 0)
             return Unauthorized();
-        if (date is { Year: < 1900 or > 9998 }) return BadRequest("Date is outside the supported range.");
+        if (date is { Year: < 1900 or > 9998 }) throw new ApiException(400);
         var digest = await service.Get(chatId, managerId, date, ct);
         return digest is null ? NotFound() : Ok(digest);
     }

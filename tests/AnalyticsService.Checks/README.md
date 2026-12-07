@@ -61,6 +61,17 @@ dotnet run --project tests/AnalyticsService.Checks/AnalyticsService.Checks.cspro
 
 Проверки создают отдельную БД с уникальным именем `analytics_orm_checks_<guid>` и удаляют её в `finally`. База из переданной строки подключения не изменяется. При аварийном завершении процесса тестовая БД может остаться на сервере.
 
+## HTTP API и Users (#11)
+
+`--http-only` поднимает настоящие Program/TestServer Dashboard, Analytics и Ingestion.
+Проверяет подписанный initData, Production/Development, группы/дайджесты, connect-request
+с подменным Telegram, webhook с подменным publisher, CRUD/конкурентные версии,
+Users/backfill/FK, outbox и конфликт LLM со свежими ручными изменениями.
+Каждый запуск создаёт собственные PostgreSQL БД и удаляет их в finally.
+Полный прогон без флагов включает suite, поэтому он запускается существующим CI backend.
+Внешние Telegram/LLM не используются, рабочий `.env` отключён в test host.
+Контракт и команды: [tasks-api.md](../../docs/tasks-api.md).
+
 ## Проверки телеметрии (#10)
 
 `--telemetry-only` проверяет JSON stdout трёх сервисов, correlation headers,

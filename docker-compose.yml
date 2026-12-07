@@ -107,6 +107,8 @@ services:
       DOTNET_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://0.0.0.0:80
       ConnectionStrings__Analytics: Host=postgres;Port=5432;Database=analytics;Username=teammemory;Password=teammemory
+      Telegram__BotToken: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN in .env}
+      TaskApi__DashboardUrl: http://dashboard:80/
       RabbitMq__Host: rabbitmq
       LlmApi__Endpoint: ${LlmApi__Endpoint:-https://api.deepseek.com/chat/completions}
       LlmApi__Model: ${LlmApi__Model:-deepseek-flash}

@@ -55,6 +55,8 @@ services:
     environment:
       <<: *env
       ConnectionStrings__Analytics: Host=postgres;Database=analytics;Username=teammemory;Password=health-check
+      Telegram__BotToken: 123456789:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      TaskApi__DashboardUrl: http://dashboard:80/
       LlmApi__Endpoint: http://mock-llm:8080/chat/completions
       LlmApi__Model: mock
       LlmApi__TimeoutSeconds: "60"

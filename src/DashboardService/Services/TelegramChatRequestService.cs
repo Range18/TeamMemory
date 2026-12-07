@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Telegram.Bot;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.ReplyMarkups;
+using Shared.Web;
 
 namespace GroupDashboard.Api.Services;
 
@@ -15,11 +16,12 @@ public sealed class TelegramChatRequestService
     private readonly string? _token;
     private ITelegramBotClient? _botClient;
 
-    public TelegramChatRequestService(IConfiguration configuration)
+    public TelegramChatRequestService(IConfiguration configuration, ITelegramBotClient? botClient = null)
     {
         // Do not construct the client here: an empty or invalid token must not
         // break group listing and digests. Only request_chat needs Telegram.
         _token = configuration["Telegram:BotToken"];
+        _botClient = botClient;
     }
 
     public async Task<string> CreatePreparedButtonAsync(long managerTelegramId, CancellationToken ct)
@@ -47,10 +49,14 @@ public sealed class TelegramChatRequestService
         };
 
         var button = KeyboardButton.WithRequestChat("Добавить бота в группу", requestChat);
-        var prepared = await botClient.SavePreparedKeyboardButton(
-            managerTelegramId, button, ct);
+        try
+        {
+            var prepared = await botClient.SavePreparedKeyboardButton(managerTelegramId, button, ct);
+            return prepared.Id;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception) { throw new ApiException(502); }
 
-        return prepared.Id;
     }
 
     private ITelegramBotClient GetBotClient()
@@ -58,7 +64,8 @@ public sealed class TelegramChatRequestService
         if (_botClient is not null)
             return _botClient;
         if (string.IsNullOrWhiteSpace(_token))
-            throw new InvalidOperationException("Не задан Telegram:BotToken.");
-        return _botClient = new TelegramBotClient(_token);
+            throw new ApiException(503);
+        try { return _botClient = new TelegramBotClient(_token); }
+        catch (Exception) { throw new ApiException(503); }
     }
 }

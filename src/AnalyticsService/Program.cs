@@ -3,15 +3,26 @@ using AnalyticsService.Processing;
 using DotNetEnv;
 using Npgsql;
 using Shared.Observability;
+using Shared.Web;
+using AnalyticsService.Api;
+using OpenTelemetry.Trace;
 
-Env.NoClobber().TraversePath().Load(Path.Combine(AppContext.BaseDirectory, ".env"));
+if (Environment.GetEnvironmentVariable("TEAMMEMORY_DISABLE_DOTENV") != "1")
+    Env.NoClobber().TraversePath().Load(Path.Combine(AppContext.BaseDirectory, ".env"));
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.AddTeamMemoryTracing("teammemory-analytics", tracing => tracing.AddNpgsql());
+builder.AddTeamMemoryTracing("teammemory-analytics", tracing =>
+{
+    tracing.AddNpgsql();
+    tracing.AddAspNetCoreInstrumentation(options => options.Filter = context =>
+        !context.Request.Path.StartsWithSegments("/health") && !context.Request.Path.StartsWithSegments("/metrics"));
+});
 builder.Services.AddTeamMemoryMetrics("teammemory-analytics");
 
 builder.AddTeamMemoryLogging("teammemory-analytics");
+builder.Services.AddTeamMemoryHttpErrors();
+builder.Services.AddTasksApi(builder.Configuration);
 
 builder.Services.AddAnalytics(builder.Configuration);
 builder.Services.AddTeamMemoryHealth(builder.Configuration, requiresInitialization: true,
@@ -46,5 +57,11 @@ if (args.Contains("--queues") || args.Contains("--batch"))
 }
 host.UseTeamMemoryMetrics();
 host.UseTeamMemoryCorrelation();
+host.UseTeamMemoryHttpErrors();
 host.UseTeamMemoryHealth();
+host.UseAuthentication();
+host.UseAuthorization();
+host.MapControllers();
 host.Run();
+
+namespace AnalyticsService { public sealed class ApiEntryPoint; }

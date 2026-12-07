@@ -15,6 +15,7 @@ public sealed record BlockerDetected : TaskAnalyticsEvent;
 public sealed record TaskAtRisk : TaskAnalyticsEvent;
 public sealed record TaskUpdated : TaskAnalyticsEvent
 {
+    public bool Archived { get; init; }
     public required int Version { get; init; }
     public required string Status { get; init; }
 }

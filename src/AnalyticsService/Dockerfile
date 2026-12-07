@@ -3,12 +3,14 @@ WORKDIR /source
 COPY global.json ./
 COPY shared/Shared.Contracts/Shared.Contracts.csproj shared/Shared.Contracts/
 COPY shared/Shared.Observability/Shared.Observability.csproj shared/Shared.Observability/
+COPY shared/Shared.Web/Shared.Web.csproj shared/Shared.Web/
 COPY src/AnalyticsService/AnalyticsService.csproj src/AnalyticsService/
 RUN dotnet restore src/AnalyticsService/AnalyticsService.csproj
 
 FROM restore AS build
 COPY shared/Shared.Contracts/ shared/Shared.Contracts/
 COPY shared/Shared.Observability/ shared/Shared.Observability/
+COPY shared/Shared.Web/ shared/Shared.Web/
 COPY src/AnalyticsService/ src/AnalyticsService/
 RUN dotnet build src/AnalyticsService/AnalyticsService.csproj -c Release --no-restore
 

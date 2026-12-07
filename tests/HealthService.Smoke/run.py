@@ -120,8 +120,22 @@ def main():
         assert request(frontend + "/")[0] == 200
         assert request(frontend + "/api/auth/me")[0] == 401
         assert request(frontend + "/api/auth/me", headers=auth)[0] == 200
+        task_id = str(uuid.uuid4())
+        task_headers = {**auth, "Idempotency-Key": task_id}
+        tasks_url = frontend + "/api/tasks"
+        assert request(tasks_url)[0] == 401
+        create = {"chatId": CHAT, "employeeId": MANAGER, "title": "REST smoke task", "estimateDays": 2}
+        assert request(tasks_url, "POST", create, task_headers)[0] == 201
+        assert request(tasks_url, "POST", create, task_headers)[0] == 200
+        assert task_id in request(tasks_url, headers=auth)[1]
+        assert request(tasks_url + "/" + task_id, headers=auth)[0] == 200
+        assert request(tasks_url + "/" + task_id, "PATCH", {"version": 1, "title": "Updated REST task"}, auth)[0] == 200
+        assert request(tasks_url + "/" + task_id, "PATCH", {"version": 1, "title": "Stale"}, auth)[0] == 409
+        assert request(tasks_url + "/" + task_id + "?version=2", "DELETE", headers=auth)[0] == 204
+        print("PASS: authenticated task CRUD through nginx, server-side membership and optimistic concurrency", flush=True)
         digest_url = frontend + f"/api/groups/{CHAT}/digest"
         wait("Queued startup event reached Dashboard digest", lambda: "Startup queue health task" in request(digest_url, headers=auth)[1])
+        wait("REST archive event reached Dashboard via real RabbitMQ", lambda: "Task archived through REST." in request(digest_url, headers=auth)[1])
 
         negotiate = frontend + "/hubs/groups/negotiate?" + urllib.parse.urlencode({"negotiateVersion": 1, "initData": init_data})
         status, body = request(negotiate, "POST")
