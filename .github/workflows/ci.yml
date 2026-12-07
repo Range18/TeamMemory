@@ -86,6 +86,41 @@ jobs:
       - name: Verify C# formatting
         run: dotnet format TeamMemory.sln --verify-no-changes --no-restore
 
+  unit_coverage:
+    name: unit-coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore TeamMemory.sln
+
+      - name: Coverage gate self-tests
+        run: python -m unittest discover -s tests/coverage -p "test_*.py" -v
+
+      - name: Unit tests and business-logic coverage (>60%)
+        run: python tests/coverage/run_unit_coverage.py
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results
+          path: artifacts/unit-tests/**
+          if-no-files-found: warn
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-coverage
+          path: artifacts/coverage/**
+          if-no-files-found: warn
+
   frontend:
     name: frontend
     runs-on: ubuntu-latest
@@ -174,7 +209,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [backend, frontend, docker, quality, kubernetes]
+    needs: [backend, frontend, docker, quality, kubernetes, unit_coverage]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results
@@ -184,3 +219,4 @@ jobs:
           test "${{ needs.docker.result }}" = "success"
           test "${{ needs.quality.result }}" = "success"
           test "${{ needs.kubernetes.result }}" = "success"
+          test "${{ needs.unit_coverage.result }}" = "success"
