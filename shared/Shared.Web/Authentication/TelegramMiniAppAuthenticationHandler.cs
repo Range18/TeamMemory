@@ -3,8 +3,14 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
-namespace GroupDashboard.Api.Auth;
+namespace Shared.Web.Authentication;
 
 /// <summary>
 /// Authenticates Mini App requests using Telegram's signed initData.
@@ -21,7 +27,7 @@ public sealed class TelegramMiniAppAuthenticationHandler(
     IConfiguration configuration)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
-    protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+    protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         var isHubRequest = Request.Path.StartsWithSegments("/hubs");
         var initData = isHubRequest
@@ -32,7 +38,9 @@ public sealed class TelegramMiniAppAuthenticationHandler(
 
         if (validator.TryGetUserId(initData, out managerTelegramId))
         {
-            return Task.FromResult(CreateSuccess(managerTelegramId));
+            if (Context.RequestServices.GetService<IVerifiedTelegramUserStore>() is { } users)
+                await users.Touch(managerTelegramId, Context.RequestAborted);
+            return CreateSuccess(managerTelegramId);
         }
 
         // Local browser-only shortcut. It is disabled outside Development and
@@ -40,10 +48,10 @@ public sealed class TelegramMiniAppAuthenticationHandler(
         var developmentId = configuration.GetValue<long?>("MiniApp:DevelopmentManagerId");
         if (string.IsNullOrWhiteSpace(initData) && environment.IsDevelopment() && developmentId is > 0)
         {
-            return Task.FromResult(CreateSuccess(developmentId.Value));
+            return CreateSuccess(developmentId.Value);
         }
 
-        return Task.FromResult(AuthenticateResult.Fail("Invalid or missing Telegram Mini App initData."));
+        return AuthenticateResult.Fail("Invalid or missing Telegram Mini App initData.");
     }
 
     private AuthenticateResult CreateSuccess(long managerTelegramId)

@@ -17,6 +17,7 @@ OpenAI-совместимый HTTP API модели и публикует соб
 [docs/yandex-cloud-demo.md](docs/yandex-cloud-demo.md).
 CI/CD и релизный деплой — [docs/deployment.md](docs/deployment.md#cicd-github-actions).
 Метрики Prometheus и трассировка OpenTelemetry/Jaeger — [docs/telemetry.md](docs/telemetry.md).
+REST CRUD задач, Users, права доступа и формат HTTP-ошибок — [docs/tasks-api.md](docs/tasks-api.md).
 Соответствие требованиям регламента и границы проверки — [docs/regulation-compliance.md](docs/regulation-compliance.md).
 Git-события (`GitPushCommitted` и пять событий pull request) Analytics принимает из RabbitMQ;
 коннектор GitHub → RabbitMQ и приём GitHub webhooks в репозиторий не входят.

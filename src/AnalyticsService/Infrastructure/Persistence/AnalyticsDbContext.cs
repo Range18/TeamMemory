@@ -42,6 +42,7 @@ public sealed class AnalyticsDbContext(DbContextOptions<AnalyticsDbContext> opti
         tasks.Property(e => e.Version).IsConcurrencyToken();
         tasks.Property(e => e.State).HasColumnType("jsonb");
         tasks.HasIndex(e => new { e.TeamId, e.EmployeeId }).HasDatabaseName("ix_tasks_team_employee");
+        tasks.HasIndex(e => new { e.TeamId, e.Archived, e.Id }).HasDatabaseName("ix_tasks_team_archive_id");
 
         var changes = modelBuilder.Entity<TaskChange>();
         changes.ToTable("task_changes");

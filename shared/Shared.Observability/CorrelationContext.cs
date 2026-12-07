@@ -33,16 +33,9 @@ public static class CorrelationContext
             return Task.CompletedTask;
         });
         var logger = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("TeamMemory.Http");
-        try
-        {
-            await next(http);
-            logger.LogInformation("HTTP request completed with {StatusCode}", http.Response.StatusCode);
-        }
-        catch (Exception exception)
-        {
-            logger.LogError("HTTP request failed: {ErrorType}", exception.GetType().Name);
-            throw;
-        }
+        // The global exception handler owns error logging, including a response already started.
+        await next(http);
+        logger.LogInformation("HTTP request completed with {StatusCode}", http.Response.StatusCode);
     });
 
     private sealed class Restore(Action restore) : IDisposable

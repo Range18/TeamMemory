@@ -4,6 +4,8 @@
 
 Разделы логирования и трассировки дополнены реализацией #10 на базе `main@f6c01ab`; отдельный локальный прогон обозначен E10. Остальные исторические результаты не перенесены на новую ревизию.
 
+CRUD, Users, безопасные ошибки и HTTP suite дополнены реализацией #11 на базе `main@8554f41`; локальный прогон E11 не означает новый production rollout.
+
 Документ сопоставляет требования регламента с текущим кодом и конфигурацией, способом проверки и фактическим доказательством либо открытой задачей. Он не заменяет отчёт о новом прогоне: реализации и проверки разделены, старые результаты не переносятся на новый commit. Перечень требований приведён по тексту регламента, переданному для задачи #25; статусы и открытые задачи сверены с issue #8–#24. Матрица не утверждает полное соответствие регламенту.
 
 ## Как читать матрицу
@@ -38,6 +40,8 @@
 
 ## Стек и инфраструктура
 
+**E11** — [tasks-api-validation.md](tasks-api-validation.md), 2026-12-07, ветка `feat/tasks-users-http-api` от `8554f41`: настоящие HTTP pipelines трёх сервисов, Users/backfill/FK, CRUD/конкурентные версии, полный PostgreSQL/RabbitMQ checks и контейнерный smoke через nginx с доставкой REST-события в Dashboard. UI и реальные Telegram/LLM не использовались.
+
 | ID | Требование | Реализация | Проверка | Код/конфиг | Доказательство или задача |
 | --- | --- | --- | --- | --- | --- |
 | STK-01 | C#, ASP.NET Core | Реализовано | Проверено | `TeamMemory.sln`, `src/*/*.csproj`, `net10.0` | E1 |
@@ -55,7 +59,7 @@
 
 | ID | Требование | Реализация | Проверка | Код/конфиг | Доказательство или задача |
 | --- | --- | --- | --- | --- | --- |
-| SVC-01 | WebAPI (REST): CRUD, публикация событий в RabbitMQ, аутентификация | Частично | Частично | `DashboardService/Controllers/*`, `Hubs/GroupsHub.cs`, `GroupRegistrar.cs`, `AnalyticsEvents.cs` | Есть auth/me, группы, дайджест и Telegram initData; task CRUD отсутствует — #11; HTTP-интеграционные тесты — #14 |
+| SVC-01 | WebAPI (REST): CRUD, публикация событий в RabbitMQ, аутентификация | Реализовано | Проверено | `AnalyticsService/Api/TasksApi.cs`, `Shared.Web`, `OutboxPublisher.cs` | E11; единственный владелец задач — Analytics, права проверяет Dashboard |
 | SVC-02 | Worker: фоновая обработка очереди, периодические задачи, idempotency, lease | Частично | Частично | `Processing/AnalysisWorker.cs`, `OutboxPublisher.cs`, `BacklogMetricsWorker.cs`, `DigestNotificationWorker.cs`, `DatabaseSessionLock.cs` | Идемпотентность и advisory locks проверены E1; lease/TTL/fencing отсутствует — #16 |
 | SVC-03 | SignalR: real-time уведомления | Реализовано | Частично | `Hubs/GroupsHub.cs`, `DigestNotificationWorker.cs`, `GroupRegistrar.cs`, `frontend` | Smoke-сценарий в E5 включает настоящий negotiate; фактического прогона в этой среде нет; trace context — #23 |
 
@@ -68,14 +72,14 @@
 | COM-03 | Конфигурация из env: DB, MQ, telemetry, feature flags | Частично | Частично | `.env.example`, `appsettings*.json`, Compose/K8s env | Основные настройки из env; отдельного feature-flag механизма нет, есть флаги режимов (`LlmApi:UseJsonMode`) |
 | COM-04 | Логи в stdout: Serilog, JSON, correlationId, traceId | Реализовано | Проверено | `LoggingExtensions.cs`, `CorrelationContext.cs` | E10; все три сервиса, контрольные секреты исключены |
 | COM-05 | Метрики Prometheus, трассировки OpenTelemetry | Реализовано | Частично | `Shared.Observability`, `/metrics`, Jaeger | Метрики — E4; трассировки — E1 (`TraceContextChecks`), E6; live-артефакта нет |
-| COM-06 | Unit- и интеграционные тесты | Частично | Частично | `tests/AnalyticsService.Checks` | E1 подтверждает интеграционные проверки; это консольные проверки, не xUnit; unit/coverage — #13; HTTP pipeline — #14 |
+| COM-06 | Unit- и интеграционные тесты | Частично | Частично | `tests/AnalyticsService.Checks` | E11: настоящий HTTP pipeline, PostgreSQL и RabbitMQ; это консольные checks, coverage >60% остаётся #13 |
 
 ## База данных
 
 | ID | Требование | Реализация | Проверка | Код/конфиг | Доказательство или задача |
 | --- | --- | --- | --- | --- | --- |
 | DB-01 | Любая БД | Реализовано | Проверено | PostgreSQL 17, Npgsql EF Core 10 | E1 |
-| DB-02 | Минимальная схема: Users, Tasks/Jobs, Events/Logs | Частично | Частично | `tasks`, `analysis_batches`, `inbox_events`, `task_changes`, `outbox_messages`, `analytics_events`, `digest_notifications` | Tasks/Jobs и Events/Logs есть; отдельной Users-модели нет — #18 |
+| DB-02 | Минимальная схема: Users, Tasks/Jobs, Events/Logs | Реализовано | Проверено | `Dashboard.users`, `group_managers`, Analytics tasks/jobs/history/outbox, Dashboard events | E11; Users и FK/backfill, внешний Telegram ID сотрудников без cross-database FK |
 | DB-03 | Индексы для частых запросов, описать в отчёте | Реализовано | Частично | `AnalyticsDbContext.cs`, `SchemaUpgrade.cs` | Назначение индексов описано в [database-schema.md](../src/AnalyticsService/database-schema.md); замеров производительности нет |
 | DB-04 | Транзакции и атомарность | Реализовано | Проверено | `AnalyticsStore.cs`, `AnalyticsStore.Operations.cs`, `AnalyticsEventInbox.cs` | E1: конфликт версии, rollback, outbox, дедупликация |
 | DB-05 | State management: status, attempts, lastUpdated; lease для Worker | Частично | Частично | `AnalysisBatch.cs`, `DatabaseSessionLock.cs` | `status`, `attempts`, `next_attempt_at` есть; `lastUpdated` отсутствует — #19; lease — #16 |
@@ -119,16 +123,16 @@
 | ID | Требование | Реализация | Проверка | Код/конфиг | Доказательство или задача |
 | --- | --- | --- | --- | --- | --- |
 | TST-01 | Unit: бизнес-логика, покрытие более 60% | План | Не проверено | `tests/AnalyticsService.Checks` | Покрытие не измеряется — #13 |
-| TST-02 | Integration: REST endpoints, RabbitMQ publisher/consumer, БД | Частично | Частично | `tests/AnalyticsService.Checks`, PostgreSQL/RabbitMQ | БД и raw RabbitMQ проверены E1; REST pipeline — #14; реальные MassTransit publishers/consumers — #22 |
+| TST-02 | Integration: REST endpoints, RabbitMQ publisher/consumer, БД | Частично | Частично | `HttpApiChecks.cs`, PostgreSQL/RabbitMQ, `HealthService.Smoke` | E11: REST и CRUD → outbox → настоящий MQ → Dashboard; полный retry/DLQ набор остаётся #20 |
 | TST-03 | E2E (опционально): API → Worker → БД + SignalR | Реализовано | Проверено | `deploy/k8s/overlays/cd-test/smoke.yaml`, `docs/metrics-validation.md` | E8/E9: smoke проверяет frontend, auth, SignalR negotiate, consumers, mock LLM, digest и SQL; rollback-check |
 
 ## Безопасность
 
 | ID | Требование | Реализация | Проверка | Код/конфиг | Доказательство или задача |
 | --- | --- | --- | --- | --- | --- |
-| SEC-01 | Аутентификация и авторизация (JWT/OAuth/другое) | Реализовано | Частично | `TelegramMiniAppAuthenticationHandler.cs`, `TelegramInitDataValidator.cs`, `GroupAccessPolicy.cs`, webhook secret в Ingestion | Telegram initData вместо JWT; webhook secret; HTTP-интеграционные тесты — #14 |
+| SEC-01 | Аутентификация и авторизация (JWT/OAuth/другое) | Реализовано | Проверено | `Shared.Web/Authentication`, `GroupAccessPolicy.cs`, `ManagedTaskAccess`, webhook secret | E11: подпись/срок initData, Prod/Dev, изоляция двух менеджеров и групп |
 | SEC-02 | Валидация входных данных | Реализовано | Частично | `TelegramMessageDto.cs`, `AnalyticsOptions.cs`, `AnalyticsEventInbox.cs`, атрибуты контрактов | Валидация DTO/настроек/событий и встроенная валидация ASP.NET Core есть; отдельного сквозного validation middleware нет |
-| SEC-03 | Глобальный middleware обработки исключений | План | Не проверено | `GroupsController.cs` — локальные catch | #12 |
+| SEC-03 | Глобальный middleware обработки исключений | Реализовано | Проверено | `Shared.Web/HttpErrors.cs`, Programs трёх сервисов | E11: безопасный ProblemDetails, 400/409/500/503, отмена/начатый response, webhook 5xx |
 | SEC-04 | Rate limiting (опционально) | Опционально | Не проверено | — | Не реализовано; требование необязательное |
 | SEC-05 | Секреты через K8s Secrets/CI | Реализовано | Частично | K8s Secret, GitHub Secrets `K8S_KUBECONFIG`/`GHCR_TOKEN`, `deploy/k8s/secret.env.example` | Совпадает с CI-08; фактические доступы не проверялись |
 

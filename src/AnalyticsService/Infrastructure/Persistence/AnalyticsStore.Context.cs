@@ -76,13 +76,13 @@ public sealed partial class AnalyticsStore
         var references = incoming.SelectMany(e => ExternalReferences.Extract(e.Text))
             .Concat(contexts.Values.SelectMany(c => ExternalReferences.Extract(c.Text ?? ""))).Distinct().Take(50).ToArray();
         var employees = incoming.Select(e => e.EmployeeId).ToArray();
-        var teamTasks = await db.Tasks.AsNoTracking().Where(t => t.TeamId == batch.TeamId).ToArrayAsync(ct);
+        var teamTasks = await db.Tasks.AsNoTracking().Where(t => t.TeamId == batch.TeamId && !t.Archived).ToArrayAsync(ct);
         var states = teamTasks.Select(t => AnalysisJson.Read<TrackedTask>(t.State)).ToArray();
         var tasksForInput = states.Where(t => employees.Contains(t.EmployeeId) || linked.Contains(t.Id)
             || t.ExternalReferences.Intersect(references, StringComparer.OrdinalIgnoreCase).Any()).OrderBy(t => t.Id).ToArray();
         if (tasksForInput.Length > 20) throw new AnalysisValidationException("more_than_20_candidate_tasks");
         var taskIds = tasksForInput.Select(t => t.Id).ToArray();
-        var taskChanges = await db.TaskChanges.AsNoTracking().Where(h => taskIds.Contains(h.TaskId) && h.BatchId != null)
+        var taskChanges = await db.TaskChanges.AsNoTracking().Where(h => taskIds.Contains(h.TaskId) && (h.BatchId != null || h.ActorTelegramId != null))
             .OrderByDescending(h => h.EffectiveAt).ThenByDescending(h => h.Id).ToArrayAsync(ct);
         var taskHistory = taskChanges.GroupBy(h => h.TaskId).SelectMany(g => g.Take(settings.TaskHistoryLimit))
             .Select(h => (Row: h, Change: AnalysisJson.Read<AnalysisChange>(h.Payload)))

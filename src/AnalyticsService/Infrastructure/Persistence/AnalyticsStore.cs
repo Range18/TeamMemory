@@ -264,7 +264,7 @@ public sealed partial class AnalyticsStore(IDbContextFactory<AnalyticsDbContext>
     {
         var now = DateTimeOffset.UtcNow;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        foreach (var entity in await db.Tasks.ToListAsync(ct))
+        foreach (var entity in await db.Tasks.Where(t => !t.Archived).ToListAsync(ct))
         {
             var task = AnalysisJson.Read<TrackedTask>(entity.State);
             var atRisk = TaskChangeApplier.IsAtRisk(task, now, options.Value.RiskMultiplier);

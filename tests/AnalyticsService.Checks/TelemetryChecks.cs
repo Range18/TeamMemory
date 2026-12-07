@@ -110,6 +110,7 @@ internal static class TelemetryChecks
         {
             await db.Database.EnsureCreatedAsync();
             db.Groups.Add(new GroupEntity { ChatId = -100, Title = "Synthetic", Status = "connected", UpdatedAtUtc = DateTimeOffset.UtcNow });
+            db.Users.Add(new UserEntity { TelegramId = 7, CreatedAtUtc = DateTimeOffset.UtcNow, LastSeenAtUtc = DateTimeOffset.UtcNow });
             db.GroupManagers.Add(new GroupManagerEntity { ChatId = -100, ManagerTelegramId = 7, ConnectedAtUtc = DateTimeOffset.UtcNow });
             await db.SaveChangesAsync();
             var inbox = new AnalyticsEventInbox(db, TimeProvider.System, NullLogger<AnalyticsEventInbox>.Instance);

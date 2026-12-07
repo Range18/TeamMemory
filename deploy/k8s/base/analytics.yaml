@@ -46,6 +46,9 @@ spec:
           envFrom:
             - configMapRef: {name: teammemory-config}
           env:
+            - name: Telegram__BotToken
+              valueFrom:
+                secretKeyRef: {name: teammemory-secrets, key: TELEGRAM_BOT_TOKEN}
             - name: ConnectionStrings__Analytics
               valueFrom:
                 secretKeyRef: {name: teammemory-secrets, key: ConnectionStrings__Analytics}

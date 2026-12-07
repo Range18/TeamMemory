@@ -5,6 +5,7 @@ namespace GroupDashboard.Api.Data;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
+    public DbSet<UserEntity> Users => Set<UserEntity>();
     public DbSet<GroupEntity> Groups => Set<GroupEntity>();
     public DbSet<GroupManagerEntity> GroupManagers => Set<GroupManagerEntity>();
     public DbSet<AnalyticsEventEntity> AnalyticsEvents => Set<AnalyticsEventEntity>();
@@ -12,6 +13,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        var user = modelBuilder.Entity<UserEntity>();
+        user.ToTable("users", table => table.HasCheckConstraint("ck_users_telegram_id", "telegram_id > 0"));
+        user.HasKey(u => u.TelegramId);
+        user.Property(u => u.TelegramId).HasColumnName("telegram_id").ValueGeneratedNever();
+        user.Property(u => u.CreatedAtUtc).HasColumnName("created_at_utc");
+        user.Property(u => u.LastSeenAtUtc).HasColumnName("last_seen_at_utc");
         var group = modelBuilder.Entity<GroupEntity>();
         group.ToTable("groups");
         group.HasKey(x => x.ChatId);
@@ -34,6 +41,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             .WithMany(x => x.Managers)
             .HasForeignKey(x => x.ChatId)
             .OnDelete(DeleteBehavior.Cascade);
+        groupManager.HasOne<UserEntity>().WithMany().HasForeignKey(x => x.ManagerTelegramId)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_group_managers_users");
 
         var analyticsEvent = modelBuilder.Entity<AnalyticsEventEntity>();
         analyticsEvent.ToTable("analytics_events");

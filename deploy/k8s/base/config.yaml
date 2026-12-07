@@ -9,6 +9,7 @@ data:
   ASPNETCORE_ENVIRONMENT: Production
   ASPNETCORE_URLS: http://0.0.0.0:80
   RabbitMq__Host: rabbitmq
+  TaskApi__DashboardUrl: http://dashboard:80/
   RabbitMq__Port: "5672"
   RabbitMq__VirtualHost: /
   OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317

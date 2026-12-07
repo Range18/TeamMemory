@@ -11,8 +11,10 @@ using Shared.Observability;
 using Telegram.Bot;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
+using Shared.Web;
 
-Env.NoClobber().TraversePath().Load(Path.Combine(AppContext.BaseDirectory, ".env"));
+if (Environment.GetEnvironmentVariable("TEAMMEMORY_DISABLE_DOTENV") != "1")
+    Env.NoClobber().TraversePath().Load(Path.Combine(AppContext.BaseDirectory, ".env"));
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
@@ -26,6 +28,7 @@ builder.AddTeamMemoryTracing("teammemory-ingestion", tracing => tracing.AddAspNe
 
 var rabbitMq = builder.Configuration.GetSection("RabbitMq");
 builder.AddTeamMemoryLogging("teammemory-ingestion");
+builder.Services.AddTeamMemoryHttpErrors();
 builder.Services.AddTeamMemoryMetrics("teammemory-ingestion");
 builder.Services.AddTeamMemoryHealth(builder.Configuration);
 var telegramBotToken = builder.Configuration["TELEGRAM_BOT_TOKEN"];
@@ -67,6 +70,7 @@ builder.Services.AddMassTransit(x =>
 
 var app = builder.Build();
 app.UseTeamMemoryCorrelation();
+app.UseTeamMemoryHttpErrors();
 app.UseTeamMemoryMetrics();
 app.UseTeamMemoryHealth();
 
@@ -122,11 +126,11 @@ if (app.Environment.IsDevelopment())
     {
         if (string.IsNullOrWhiteSpace(request.Text))
         {
-            return Results.BadRequest(new { error = "Text is required." });
+            return Results.Problem(statusCode: 400, title: "Invalid request fields");
         }
 
         if (request.SenderId is null or <= 0)
-            return Results.BadRequest(new { error = "A stable positive SenderId is required." });
+            return Results.Problem(statusCode: 400, title: "Invalid request fields");
 
         var message = new TelegramMessageCreated
         {
@@ -151,11 +155,12 @@ if (app.Environment.IsDevelopment())
 app.MapPost("/api/telegram/webhook", async (
     Update update,
     IPublishEndpoint publishEndpoint,
-    ILogger<Program> logger) =>
+    ILogger<Program> logger,
+    CancellationToken ct) =>
 {
     // Await publisher confirmation before acknowledging the webhook. Failure returns 5xx for Telegram retry.
     var eventId = await TelegramWebhookPublisher.Publish(update, app.Configuration["Telegram:SourceInstance"] ?? "default",
-        publishEndpoint, CancellationToken.None);
+        publishEndpoint, ct);
     if (eventId is not null) logger.LogInformation("Published Telegram event {EventId}", eventId);
 
     return Results.Ok();
@@ -189,3 +194,5 @@ if (app.Environment.IsDevelopment())
 }
 
 app.Run();
+
+namespace IngestionService { public sealed class ApiEntryPoint; }

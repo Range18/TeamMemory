@@ -3,10 +3,11 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Configuration;
 
-namespace GroupDashboard.Api.Auth;
+namespace Shared.Web.Authentication;
 
-public sealed class TelegramInitDataValidator(IConfiguration configuration)
+public sealed class TelegramInitDataValidator(IConfiguration configuration, TimeProvider? timeProvider = null)
 {
     private readonly string? _botToken = configuration["Telegram:BotToken"];
     private readonly int _maxAgeMinutes = configuration.GetValue("MiniApp:InitDataMaxAgeMinutes", 1440);
@@ -14,12 +15,13 @@ public sealed class TelegramInitDataValidator(IConfiguration configuration)
     public bool TryGetUserId(string? initData, out long userId)
     {
         userId = 0;
-        if (string.IsNullOrWhiteSpace(_botToken) || string.IsNullOrWhiteSpace(initData))
+        if (string.IsNullOrWhiteSpace(_botToken) || string.IsNullOrWhiteSpace(initData) || initData.Length > 16384)
             return false;
 
         try
         {
             var fields = QueryHelpers.ParseQuery(initData);
+            if (fields.Any(f => f.Value.Count != 1)) return false;
             if (!fields.TryGetValue("hash", out var hashValues))
                 return false;
 
@@ -59,7 +61,7 @@ public sealed class TelegramInitDataValidator(IConfiguration configuration)
                     CultureInfo.InvariantCulture, out var authDate))
                 return false;
 
-            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var now = (timeProvider ?? TimeProvider.System).GetUtcNow().ToUnixTimeSeconds();
             if (authDate > now + 60 || now - authDate > TimeSpan.FromMinutes(_maxAgeMinutes).TotalSeconds)
                 return false;
 
@@ -76,7 +78,7 @@ public sealed class TelegramInitDataValidator(IConfiguration configuration)
 
             return true;
         }
-        catch (Exception ex) when (ex is JsonException or ArgumentException or FormatException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException or FormatException or InvalidOperationException)
         {
             userId = 0;
             return false;

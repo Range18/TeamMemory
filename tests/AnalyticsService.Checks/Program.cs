@@ -34,6 +34,13 @@ if (args.Contains("--telemetry-only"))
     return;
 }
 
+if (args.Contains("--http-only"))
+{
+    await HttpApiChecks.Run(Environment.GetEnvironmentVariable("ANALYTICS_CHECKS_CONNECTION")
+        ?? "Host=localhost;Port=5433;Username=teammemory;Password=teammemory");
+    return;
+}
+
 if (args.Contains("--llm-api-only"))
 {
     await LlmApiChecks.Run();
@@ -102,6 +109,7 @@ try
     await RecoveryAndGitChecks.Run(factory);
     await TraceContextChecks.Run(factory);
     await TelemetryChecks.RunDatabase(connection.ConnectionString);
+    await HttpApiChecks.Run(connection.ConnectionString);
     await MetricsChecks.RunDatabase(factory);
     Console.WriteLine("All PostgreSQL ORM checks passed.");
 }
