@@ -26,7 +26,6 @@ public static class AnalyticsServiceCollectionExtensions
         services.AddHttpClient(HttpMessageBatchAnalyzer.HttpClientName,
             client => client.Timeout = Timeout.InfiniteTimeSpan);
         services.AddSingleton<IMessageBatchAnalyzer, HttpMessageBatchAnalyzer>();
-        services.AddHostedService<AnalyticsDatabaseInitializer>();
 
         return services;
     }

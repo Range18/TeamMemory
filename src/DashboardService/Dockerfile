@@ -20,7 +20,8 @@ USER root
 RUN apt-get update && apt-get install -y --no-install-recommends curl tzdata && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=publish /out/ ./
-ENV ASPNETCORE_HTTP_PORTS=8080
-EXPOSE 8080
+ENV ASPNETCORE_HTTP_PORTS=80
+EXPOSE 80
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s CMD curl --fail --silent --max-time 4 http://127.0.0.1:80/health/ready || exit 1
 USER $APP_UID
 ENTRYPOINT ["dotnet", "DashboardService.dll"]

@@ -17,20 +17,21 @@ RUN sed -i -e 's|http://|https://|g' -e 's/^Components:.*/Components: main/' /et
     && apt-get update && apt-get install -y --no-install-recommends curl libgomp1 tzdata \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-ENV ASPNETCORE_HTTP_PORTS=8080 DOTNET_PROCESSOR_COUNT=2
+ENV ASPNETCORE_HTTP_PORTS=80 DOTNET_PROCESSOR_COUNT=2
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s CMD curl --fail --silent --max-time 4 http://127.0.0.1:80/health/ready || exit 1
 USER $APP_UID
 
 FROM runtime AS analytics
 COPY --from=build /publish/AnalyticsService/ ./
-EXPOSE 8080
+EXPOSE 80
 ENTRYPOINT ["dotnet", "AnalyticsService.dll"]
 
 FROM runtime AS dashboard
 COPY --from=build /publish/DashboardService/ ./
-EXPOSE 8080
+EXPOSE 80
 ENTRYPOINT ["dotnet", "DashboardService.dll"]
 
 FROM runtime AS ingestion
 COPY --from=build /publish/IngestionService/ ./
-EXPOSE 8080
+EXPOSE 80
 ENTRYPOINT ["dotnet", "IngestionService.dll"]

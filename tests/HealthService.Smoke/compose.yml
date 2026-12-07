@@ -1,0 +1,95 @@
+x-app: &app
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  sysctls:
+    net.ipv4.ip_unprivileged_port_start: "0"
+  environment: &env
+    ASPNETCORE_ENVIRONMENT: Production
+    DOTNET_ENVIRONMENT: Production
+    ASPNETCORE_URLS: http://0.0.0.0:80
+    RabbitMq__Host: rabbitmq
+    RabbitMq__Username: teammemory
+    RabbitMq__Password: health-check
+    Telemetry__SamplingRatio: "0"
+    Logging__LogLevel__Microsoft: Warning
+    Health__ProbeTimeoutSeconds: "1"
+    Health__InitializationRetrySeconds: "1"
+    Health__InitializationTimeoutSeconds: "5"
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: teammemory
+      POSTGRES_PASSWORD: health-check
+    volumes:
+      - health-data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/health.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U teammemory]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+  rabbitmq:
+    image: rabbitmq:4.4-management
+    environment:
+      RABBITMQ_DEFAULT_USER: teammemory
+      RABBITMQ_DEFAULT_PASS: health-check
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, ping]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+  mock-llm:
+    image: python:3.13-alpine
+    command: [python, /mock.py]
+    volumes:
+      - ./mock.py:/mock.py:ro
+  analytics:
+    <<: *app
+    image: teammemory/analytics:health-17
+    build:
+      context: ../..
+      target: analytics
+    ports: ["127.0.0.1::80"]
+    environment:
+      <<: *env
+      ConnectionStrings__Analytics: Host=postgres;Database=analytics;Username=teammemory;Password=health-check
+      LlmApi__Endpoint: http://mock-llm:8080/chat/completions
+      LlmApi__Model: mock
+      LlmApi__TimeoutSeconds: "60"
+      Analytics__PollSeconds: "1"
+      Analytics__IdleSeconds: "1"
+      Analytics__MaxWaitSeconds: "1"
+  dashboard:
+    <<: *app
+    image: teammemory/dashboard:health-17
+    build:
+      context: ../..
+      target: dashboard
+    ports: ["127.0.0.1::80"]
+    environment:
+      <<: *env
+      ConnectionStrings__Postgres: Host=postgres;Database=group_dashboard;Username=teammemory;Password=health-check
+      Telegram__BotToken: 123456789:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      Digest__NotificationPollSeconds: "1"
+  ingestion:
+    <<: *app
+    image: teammemory/ingestion:health-17
+    build:
+      context: ../..
+      target: ingestion
+    ports: ["127.0.0.1::80"]
+    environment:
+      <<: *env
+      TELEGRAM_BOT_TOKEN: 123456789:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      TelegramWebhook__SecretToken: health-check
+      Telegram__SourceInstance: health-smoke
+  frontend:
+    image: teammemory/frontend:health-17
+    build:
+      context: ../../frontend
+    ports: ["127.0.0.1::80"]
+
+volumes:
+  health-data:

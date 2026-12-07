@@ -9,26 +9,32 @@ using Shared.Observability;
 namespace AnalyticsService.Processing;
 
 public sealed class OutboxPublisher(IDbContextFactory<AnalyticsDbContext> contextFactory, IBus bus, ILogger<OutboxPublisher> logger,
-    IProcessingCheckpoint? checkpoint = null, AnalyticsMetrics? metrics = null) : BackgroundService
+    IProcessingCheckpoint? checkpoint = null, AnalyticsMetrics? metrics = null, ServiceReadiness? readiness = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        while (!stoppingToken.IsCancellationRequested)
+        if (readiness is not null) await readiness.WaitForInitialization(stoppingToken);
+        readiness?.WorkerStarted(nameof(OutboxPublisher));
+        try
         {
-            try
+            while (!stoppingToken.IsCancellationRequested)
             {
-                await using var db = await contextFactory.CreateDbContextAsync(stoppingToken);
-                await using var publisherLock = await DatabaseSessionLock.TryAcquire(db, DatabaseSessionLock.Publisher, stoppingToken);
-                if (publisherLock is not null) await PublishPending(db, stoppingToken);
+                try
+                {
+                    await using var db = await contextFactory.CreateDbContextAsync(stoppingToken);
+                    await using var publisherLock = await DatabaseSessionLock.TryAcquire(db, DatabaseSessionLock.Publisher, stoppingToken);
+                    if (publisherLock is not null) await PublishPending(db, stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+                catch (Exception exception)
+                {
+                    logger.LogWarning("Outbox delivery failed: {ErrorType}", exception.GetType().Name);
+                }
+                try { await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken); }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch (Exception exception)
-            {
-                logger.LogWarning("Outbox delivery failed: {ErrorType}", exception.GetType().Name);
-            }
-            try { await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken); }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
         }
+        finally { readiness?.WorkerStopped(nameof(OutboxPublisher)); }
     }
 
     public async Task PublishPending(AnalyticsDbContext db, CancellationToken ct)

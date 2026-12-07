@@ -60,7 +60,7 @@
 | ID | Требование | Реализация | Проверка | Код/конфиг | Доказательство или задача |
 | --- | --- | --- | --- | --- | --- |
 | COM-01 | Контейнеризация: Dockerfile + K8s-манифесты | Реализовано | Частично | Dockerfile ×4, `deploy/k8s/base`, `deploy/k8s/overlays/*` | Docker — E1; K8s render/schema tests в CI; live k3s rollout ждёт первого Release run |
-| COM-02 | HTTP на `0.0.0.0:80`, health/readiness | Частично | Частично | Dockerfile, `Program.cs`, compose healthcheck, K8s probes | Сервисы слушают 8080; frontend — 80; Analytics без health; Dashboard readiness без PostgreSQL — #17 |
+| COM-02 | HTTP на `0.0.0.0:80`, health/readiness | Реализовано | Проверено в Docker | `Shared.Observability/HealthExtensions.cs`, Dockerfile, Compose, K8s probes | [Отчёт #17](health-readiness-validation.md): non-root порт 80, DB/MQ recovery, LLM retry, CLI, SignalR и graceful shutdown; K8s render проверен, реальный rollout не выполнялся |
 | COM-03 | Конфигурация из env: DB, MQ, telemetry, feature flags | Частично | Частично | `.env.example`, `appsettings*.json`, Compose/K8s env | Основные настройки из env; отдельного feature-flag механизма нет, есть флаги режимов (`LlmApi:UseJsonMode`) |
 | COM-04 | Логи в stdout: Serilog, JSON, correlationId, traceId | Частично | Не проверено | `AnalyticsService/Program.cs`: `AddJsonConsole`; остальные — стандартное логирование | Serilog, correlationId/traceId enrichment и ELK отсутствуют — #10 |
 | COM-05 | Метрики Prometheus, трассировки OpenTelemetry | Реализовано | Частично | `Shared.Observability`, `/metrics`, Jaeger | Метрики — E4; трассировки — E1 (`TraceContextChecks`), E6; live-артефакта нет |

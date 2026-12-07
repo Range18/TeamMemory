@@ -15,6 +15,14 @@ builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
 
 builder.Services.AddAnalytics(builder.Configuration);
+builder.Services.AddTeamMemoryHealth(builder.Configuration, requiresInitialization: true,
+    requiredWorkers: [nameof(AnalysisWorker), nameof(OutboxPublisher)], databaseProbe: async (services, ct) =>
+    {
+        await using var db = await services.GetRequiredService<Microsoft.EntityFrameworkCore.IDbContextFactory<AnalyticsService.Infrastructure.Persistence.AnalyticsDbContext>>().CreateDbContextAsync(ct);
+        return await db.Database.CanConnectAsync(ct);
+    });
+builder.Services.AddTeamMemoryInitialization((services, ct) =>
+    services.GetRequiredService<AnalyticsService.Infrastructure.Persistence.AnalyticsStore>().Initialize(ct));
 builder.Services.AddAnalyticsMessaging(builder.Configuration);
 builder.Services.AddHostedService<AnalysisWorker>();
 builder.Services.AddHostedService<OutboxPublisher>();
@@ -38,4 +46,5 @@ if (args.Contains("--queues") || args.Contains("--batch"))
     return;
 }
 host.UseTeamMemoryMetrics();
+host.UseTeamMemoryHealth();
 host.Run();

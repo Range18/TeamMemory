@@ -1,3 +1,4 @@
+using Shared.Observability;
 using System.Globalization;
 using GroupDashboard.Api.Auth;
 using GroupDashboard.Api.Contracts;
@@ -10,18 +11,24 @@ using Microsoft.Extensions.Options;
 namespace GroupDashboard.Api.Services;
 
 public sealed class DigestNotificationWorker(IServiceScopeFactory scopes, IHubContext<GroupsHub> hub,
-    IOptions<DigestOptions> options, TimeProvider timeProvider, ILogger<DigestNotificationWorker> logger) : BackgroundService
+    IOptions<DigestOptions> options, TimeProvider timeProvider, ILogger<DigestNotificationWorker> logger, ServiceReadiness? readiness = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        while (!stoppingToken.IsCancellationRequested)
+        if (readiness is not null) await readiness.WaitForInitialization(stoppingToken);
+        readiness?.WorkerStarted(nameof(DigestNotificationWorker));
+        try
         {
-            try { await Dispatch(stoppingToken); }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch (Exception exception) { logger.LogWarning(exception, "Could not send pending digest notifications"); }
-            try { await Task.Delay(TimeSpan.FromSeconds(options.Value.NotificationPollSeconds), stoppingToken); }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                try { await Dispatch(stoppingToken); }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+                catch (Exception exception) { logger.LogWarning(exception, "Could not send pending digest notifications"); }
+                try { await Task.Delay(TimeSpan.FromSeconds(options.Value.NotificationPollSeconds), stoppingToken); }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+            }
         }
+        finally { readiness?.WorkerStopped(nameof(DigestNotificationWorker)); }
     }
 
     public async Task Dispatch(CancellationToken ct)

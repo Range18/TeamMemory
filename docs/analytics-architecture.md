@@ -36,7 +36,7 @@ flowchart LR
 | `TelegramMessageDto` | Валидация полей входного сообщения и привязки команды через DataAnnotations до обращения к БД |
 | `AnalyticsStore` | Приём событий, формирование групп, загрузка контекста, транзакции, риск и outbox |
 | `AnalyticsDbContext`, ORM-сущности | Отображение существующих таблиц, JSONB, уникальных ключей и токенов конкурентного доступа |
-| `AnalyticsDatabaseInitializer` | Создание таблиц по модели EF Core для пустой БД при запуске |
+| `DependencyInitializer` | Фоновая инициализация/обновление схемы с повторами; readiness до завершения — 503 |
 | `DatabaseSessionLock` | PostgreSQL advisory-блокировки через DistributedLock.Postgres |
 | `AnalysisWorker` | Периодический расчёт риска, формирование групп и обработка одной доступной группы за итерацию |
 | `HttpMessageBatchAnalyzer`, `AnalysisPrompt` | Формирование сообщений и вызов OpenAI-совместимого LLM API через HTTP |

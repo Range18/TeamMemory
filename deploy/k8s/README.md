@@ -143,3 +143,11 @@ kubectl -n teammemory logs deployment/analytics --tail=200
 kubectl -n teammemory logs deployment/dashboard --tail=200
 kubectl -n teammemory exec rabbitmq-0 -- rabbitmqctl -q list_queues name consumers messages_ready
 ```
+
+## Health/readiness и порт 80
+
+Analytics, Dashboard и Ingestion слушают `0.0.0.0:80`, работают как UID/GID 1654, с `allowPrivilegeEscalation: false` и `capabilities.drop: [ALL]`. Pod-local safe sysctl `net.ipv4.ip_unprivileged_port_start=0` разрешает непривилегированному процессу низкие порты внутри сетевого пространства pod; настройки хоста не меняются. Политика кластера должна разрешать этот safe sysctl.
+
+Startup/liveness probes вызывают `/health/live`, readiness — `/health/ready`. Доступность БД/MQ не является причиной провала liveness. Worker имеет тот же набор probes; Prometheus `/metrics` не заменяет readiness. Analytics Service остаётся ClusterIP и не добавляется в публичный proxy. При временной недоступности БД инициализация повторяется, consumer ждёт её завершения до обработки сообщения.
+
+Проверки `release.py health` включают все три приложения. Подробные условия готовности и команды: [health/readiness](../../docs/health-readiness.md).

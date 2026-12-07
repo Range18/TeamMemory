@@ -22,7 +22,7 @@ curl -fsS http://localhost:5082/metrics
 
 Перед запуском заполните локальный `.env` по `.env.example`. Production не регистрирует Telegram webhook автоматически; Development-настройки Ingestion действуют как раньше.
 Prometheus UI — `http://localhost:9090`, страница `/targets`: ожидаются пять UP targets — `ingestion`, `analytics`, `dashboard`, `rabbitmq`, `rabbitmq-queues`.
-При запуске .NET через `dotnet run` адрес Analytics из launchSettings — `http://localhost:5082`; `ASPNETCORE_URLS`/`--urls` переопределяют адрес. Контейнеры слушают 8080.
+При запуске .NET через `dotnet run` адрес Analytics из launchSettings — `http://localhost:5082`; `ASPNETCORE_URLS`/`--urls` переопределяют адрес. Контейнеры .NET слушают `0.0.0.0:80`; health/readiness описаны в [руководстве](health-readiness.md).
 Контейнерный scrape-config предназначен для сервисов в одной Docker/Kubernetes-сети. Для .NET на хосте используйте отдельный scrape-config с доступными из контейнера host-адресами.
 
 В production Prometheus тоже привязан только к loopback. Используйте SSH tunnel:
@@ -70,14 +70,14 @@ Counter сбрасывается при рестарте процесса; gauge
 
 Снимок обновляется BackgroundService вне scrape-запроса, с согласованным RepeatableRead и timeout. Scrape не делает SQL-запросов.
 До первого успешного снимка backlog gauges имеют `NaN`. После ошибки остаётся последнее известное значение, collect_success становится 0; timestamp позволяет обнаружить устаревшие данные.
-Поэтому `up=1` означает доступность экспортёра, а не работоспособность БД или Worker. Полноценные health/readiness Worker остаются отдельной задачей #17; `/metrics` не используется как их подмена.
+Поэтому `up=1` означает доступность экспортёра, а не работоспособность БД или Worker. Worker имеет отдельные `/health/live` и `/health/ready`; `/metrics` не используется как их подмена. Подробности — в [руководстве](health-readiness.md).
 
 | Env | По умолчанию | Назначение |
 | --- | --- | --- |
 | `PROMETHEUS_PORT` | `9090` | Loopback-порт UI в Compose |
 | `Metrics__RefreshSeconds` | `15`, диапазон 1–300 | Интервал снимка backlog Analytics |
 | `Metrics__QueryTimeoutSeconds` | `5`, диапазон 1–30 | Общий timeout одного SQL-снимка |
-| `ASPNETCORE_URLS` | Контейнер: `http://0.0.0.0:8080` | HTTP listener, в том числе Analytics |
+| `ASPNETCORE_URLS` | Контейнер: `http://0.0.0.0:80` | HTTP listener, в том числе Analytics |
 
 Prometheus scrape interval — 15 секунд, timeout — 5 секунд в общем YAML. Для иной частоты измените этот файл; это не env-подстановка внутри Prometheus.
 
