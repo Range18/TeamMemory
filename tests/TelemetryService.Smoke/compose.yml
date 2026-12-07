@@ -1,0 +1,45 @@
+services:
+  postgres:
+    ports: !override ["127.0.0.1::5432"]
+  rabbitmq:
+    ports: !override ["127.0.0.1::5672"]
+  jaeger:
+    ports: !override ["127.0.0.1::16686"]
+  elasticsearch:
+    ports: !override ["127.0.0.1::9200"]
+  kibana:
+    ports: !override ["127.0.0.1::5601"]
+  mock-llm:
+    image: python:3.13-alpine
+    command: [python, /mock.py]
+    volumes: ["./tests/HealthService.Smoke/mock.py:/mock.py:ro"]
+  analytics:
+    image: teammemory/analytics:telemetry-10
+    ports: !override ["127.0.0.1::80"]
+    environment:
+      DOTNET_ENVIRONMENT: Production
+      ASPNETCORE_ENVIRONMENT: Production
+      LlmApi__Endpoint: http://mock-llm:8080/chat/completions
+      LlmApi__ApiKey: synthetic-llm-secret-control
+      LlmApi__Model: mock
+      Analytics__PollSeconds: "1"
+      Analytics__IdleSeconds: "1"
+      Analytics__MaxWaitSeconds: "1"
+  dashboard:
+    image: teammemory/dashboard:telemetry-10
+    ports: !override ["127.0.0.1::80"]
+    environment:
+      DOTNET_ENVIRONMENT: Production
+      ASPNETCORE_ENVIRONMENT: Production
+      Telegram__BotToken: 123456789:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      Digest__NotificationPollSeconds: "1"
+  ingestion:
+    image: teammemory/ingestion:telemetry-10
+    ports: !override ["127.0.0.1::80"]
+    environment:
+      DOTNET_ENVIRONMENT: Production
+      ASPNETCORE_ENVIRONMENT: Production
+      TELEGRAM_BOT_TOKEN: 123456789:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      TelegramWebhook__SecretToken: synthetic-webhook-secret-control
+      Telegram__SourceInstance: telemetry-smoke
+      WEBHOOK_BASE_URL: ""

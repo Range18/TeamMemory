@@ -22,3 +22,6 @@ CREATE TABLE IF NOT EXISTS digest_notifications (
 );
 CREATE INDEX IF NOT EXISTS ix_digest_notifications_pending ON digest_notifications(created_at_utc)
     WHERE sent_at_utc IS NULL;
+ALTER TABLE digest_notifications ADD COLUMN IF NOT EXISTS trace_parent text;
+ALTER TABLE digest_notifications ADD COLUMN IF NOT EXISTS trace_state text;
+ALTER TABLE digest_notifications ADD COLUMN IF NOT EXISTS correlation_id text;

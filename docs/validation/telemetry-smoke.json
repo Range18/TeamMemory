@@ -1,0 +1,31 @@
+{
+  "correlationId": "telemetry-eee55c13c64f4018a50ec2c98beabf68",
+  "traceId": "9ef9494e112b41dcb3015afceb232e29",
+  "operations": [
+    "GroupRegistration process",
+    "GroupRegistration receive",
+    "NewTaskReported process",
+    "NewTaskReported receive",
+    "POST",
+    "POST /api/telegram/webhook",
+    "POST /hubs/groups/negotiate",
+    "Shared.Contracts.Analytics:NewTaskReported send",
+    "Shared.Contracts.Telegram:TelegramGroupConnected send",
+    "Shared.Contracts.Telegram:TelegramMessageCreated send",
+    "TelegramMessageCreated process",
+    "TelegramMessageCreated receive",
+    "analytics.batch.process",
+    "analytics.outbox.publish",
+    "dashboard.signalr.send",
+    "llm.analyze",
+    "postgresql"
+  ],
+  "services": [
+    "teammemory-analytics",
+    "teammemory-dashboard",
+    "teammemory-ingestion"
+  ],
+  "indexedLogs": 36,
+  "secretCheck": "PASS",
+  "boundary": "server send; browser receipt is not asserted"
+}

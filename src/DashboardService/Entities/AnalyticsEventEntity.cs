@@ -16,6 +16,9 @@ public sealed class AnalyticsEventEntity
 
 public sealed class DigestNotificationEntity
 {
+    public string? TraceParent { get; set; }
+    public string? TraceState { get; set; }
+    public string? CorrelationId { get; set; }
     public Guid EventId { get; set; }
     public long ChatId { get; set; }
     public DateTimeOffset OccurredAtUtc { get; set; }

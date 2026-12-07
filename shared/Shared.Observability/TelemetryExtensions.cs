@@ -42,6 +42,7 @@ public static class TelemetryExtensions
                                     && !host.EndsWith(".telegram.org", StringComparison.OrdinalIgnoreCase));
                         };
                     })
+                    .AddProcessor(new TracePrivacyProcessor())
                     .AddOtlpExporter();
 
                 configureTracing?.Invoke(tracing);
