@@ -14,9 +14,12 @@ Kubernetes-rollout/smoke.
 В репозитории два основных workflow:
 
 - `.github/workflows/ci.yml` — на каждый pull request и push в `main`: backend,
-  проверка форматирования и анализаторов C#, frontend-lint и сборка, Docker-build
-  без публикации, а также Kubernetes render/schema/script tests. Агрегирующий job
-  `ci-ok` зависит от всех обязательных job и используется в branch protection.
+  unit-тесты с порогом покрытия бизнес-логики, проверка форматирования и
+  анализаторов C#, frontend-lint и сборка, Docker-build без публикации, а также
+  Kubernetes render/schema/script tests. Job `unit-coverage` публикует TRX,
+  Cobertura и HTML; агрегирующий job `ci-ok` зависит от всех обязательных job и
+  используется в branch protection. Детали порога и артефактов:
+  [unit-coverage.md](unit-coverage.md).
 - `.github/workflows/release.yml` — выпуск по GitHub Release или
   `workflow_dispatch` с тегом: CI gate, сборка и публикация четырёх образов в
   GHCR, проверка на точных release-образах, production-деплой в k3s.

@@ -1,5 +1,16 @@
 # Проверки хранения Analytics Service
 
+Unit-тесты бизнес-логики и порог покрытия вынесены в отдельный проект
+`tests/TeamMemory.UnitTests`; запуск без БД, RabbitMQ и внешнего LLM:
+
+```powershell
+python tests/coverage/run_unit_coverage.py
+```
+
+Состав покрытия, исключения и фактические результаты:
+[docs/unit-coverage.md](../../docs/unit-coverage.md). Ниже описаны консольные
+integration checks, которые по-прежнему запускаются в CI.
+
 Health/readiness проверяются режимом `--health-only` и общим автономным набором. Проверка реальной AMQP-аутентификации входит в `--rabbit-only`. Полный smoke реальных контейнеров, отказов зависимостей, SignalR и завершения: `python tests/HealthService.Smoke/run.py`. Условия и результаты — [в отчёте issue #17](../../docs/health-readiness-validation.md).
 
 ## Метрики

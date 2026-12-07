@@ -6,6 +6,10 @@
 
 CRUD, Users, безопасные ошибки и HTTP suite дополнены реализацией #11 на базе `main@8554f41`; локальный прогон E11 не означает новый production rollout.
 
+Unit-покрытие бизнес-логики добавлено реализацией #13 на ветке `ci-check`
+(коммит `f2a05fb`); локальный прогон 2026-12-07 дал 41 тест и 98.85% line
+coverage, CI run ещё не подтверждён отдельной ссылкой.
+
 Документ сопоставляет требования регламента с текущим кодом и конфигурацией, способом проверки и фактическим доказательством либо открытой задачей. Он не заменяет отчёт о новом прогоне: реализации и проверки разделены, старые результаты не переносятся на новый commit. Перечень требований приведён по тексту регламента, переданному для задачи #25; статусы и открытые задачи сверены с issue #8–#24. Матрица не утверждает полное соответствие регламенту.
 
 ## Как читать матрицу
@@ -72,7 +76,7 @@ CRUD, Users, безопасные ошибки и HTTP suite дополнены 
 | COM-03 | Конфигурация из env: DB, MQ, telemetry, feature flags | Частично | Частично | `.env.example`, `appsettings*.json`, Compose/K8s env | Основные настройки из env; отдельного feature-flag механизма нет, есть флаги режимов (`LlmApi:UseJsonMode`) |
 | COM-04 | Логи в stdout: Serilog, JSON, correlationId, traceId | Реализовано | Проверено | `LoggingExtensions.cs`, `CorrelationContext.cs` | E10; все три сервиса, контрольные секреты исключены |
 | COM-05 | Метрики Prometheus, трассировки OpenTelemetry | Реализовано | Частично | `Shared.Observability`, `/metrics`, Jaeger | Метрики — E4; трассировки — E1 (`TraceContextChecks`), E6; live-артефакта нет |
-| COM-06 | Unit- и интеграционные тесты | Частично | Частично | `tests/AnalyticsService.Checks` | E11: настоящий HTTP pipeline, PostgreSQL и RabbitMQ; это консольные checks, coverage >60% остаётся #13 |
+| COM-06 | Unit- и интеграционные тесты | Реализовано | Проверено | `tests/TeamMemory.UnitTests`, `tests/AnalyticsService.Checks`, `tests/coverage` | [unit-coverage.md](unit-coverage.md): локальный прогон 2026-12-07, коммит `f2a05fb`, 41 тест, line coverage 98.85% (431/436), порог >60%; E11: настоящий HTTP pipeline, PostgreSQL и RabbitMQ |
 
 ## База данных
 
@@ -122,7 +126,7 @@ CRUD, Users, безопасные ошибки и HTTP suite дополнены 
 
 | ID | Требование | Реализация | Проверка | Код/конфиг | Доказательство или задача |
 | --- | --- | --- | --- | --- | --- |
-| TST-01 | Unit: бизнес-логика, покрытие более 60% | План | Не проверено | `tests/AnalyticsService.Checks` | Покрытие не измеряется — #13 |
+| TST-01 | Unit: бизнес-логика, покрытие более 60% | Реализовано | Проверено | `tests/TeamMemory.UnitTests`, `tests/coverage`, job `unit-coverage` | [unit-coverage.md](unit-coverage.md): локальный прогон 2026-12-07, коммит `f2a05fb`, 41 тест, line coverage 98.85% (431/436), gate self-tests 60.00% fail / 60.01% pass; CI-артефакты `unit-test-results`, `unit-coverage` |
 | TST-02 | Integration: REST endpoints, RabbitMQ publisher/consumer, БД | Частично | Частично | `HttpApiChecks.cs`, PostgreSQL/RabbitMQ, `HealthService.Smoke` | E11: REST и CRUD → outbox → настоящий MQ → Dashboard; полный retry/DLQ набор остаётся #20 |
 | TST-03 | E2E (опционально): API → Worker → БД + SignalR | Реализовано | Проверено | `deploy/k8s/overlays/cd-test/smoke.yaml`, `docs/metrics-validation.md` | E8/E9: smoke проверяет frontend, auth, SignalR negotiate, consumers, mock LLM, digest и SQL; rollback-check |
 
