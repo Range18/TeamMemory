@@ -54,6 +54,7 @@ public sealed class OutboxPublisher(IDbContextFactory<AnalyticsDbContext> contex
                     _ => throw new InvalidOperationException("Unknown analytics event type.")
                 };
                 var message = (TaskAnalyticsEvent)JsonSerializer.Deserialize(item.Payload, type)!;
+                using var correlation = CorrelationContext.Push(message.CorrelationId);
                 using var activity = TeamMemoryTelemetry.StartActivity("analytics.outbox.publish", ActivityKind.Producer, item.TraceParent);
                 activity?.SetTag("messaging.event_id", item.EventId);
                 activity?.SetTag("messaging.event_type", item.EventType);
@@ -67,6 +68,7 @@ public sealed class OutboxPublisher(IDbContextFactory<AnalyticsDbContext> contex
                     throw;
                 }
                 activity?.SetTag("analytics.outbox.published", true);
+                logger.LogInformation("Published outbox event {EventId}", item.EventId);
                 checkpoint?.Hit("outbox_after_publish");
                 // Crash here may redeliver the same EventId. Subscribers must deduplicate by EventId.
                 var publishedAt = DateTimeOffset.UtcNow;

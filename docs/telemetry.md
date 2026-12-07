@@ -1,6 +1,6 @@
 # Телеметрия TeamMemory
 
-Сервисы отправляют трейсы по OpenTelemetry в Jaeger. Нужна одна вещь — увидеть в UI весь путь запроса: от Telegram webhook до записи в Dashboard.
+Сервисы отправляют трейсы по OpenTelemetry в Jaeger: от Telegram webhook до отложенной серверной отправки SignalR. Логи Serilog → stdout JSON → ELK описаны в [logging.md](logging.md).
 
 ## Prometheus и метрики
 
@@ -132,11 +132,11 @@ DB-проверка создаёт/удаляет только собствен�
   что трейсы доходят до Jaeger, и наоборот. `up=1` означает доступность экспортёра, а не
   готовность Worker, БД или обработки очереди.
 - Jaeger в проекте работает с in-memory storage: после рестарта контейнера трейсы пропадают.
-  В репозитории нет скриншотов, замеров задержек или выгрузок Jaeger; схема пути запроса
-  описывает конфигурацию, а не подтверждённый прогон.
-- ELK и централизованный сбор логов не реализованы. Analytics пишет JSON в stdout через
-  `AddJsonConsole`; Dashboard и Ingestion используют стандартное логирование. Задача #10
-  открыта. Отсутствие ELK нельзя компенсировать метриками или трейсами.
+  Реальный синтетический прогон до server send и поиск логов ELK описаны в
+  [telemetry-validation.md](telemetry-validation.md). Он не измеряет задержки production.
+- Все три сервиса используют общий Serilog и безопасный JSON stdout; опциональный
+  [Compose override](../docker-compose.logging.yml) доставляет его через Fluent Bit и
+  Logstash в Elasticsearch/Kibana. Конфигурация и поиск: [logging.md](logging.md).
 - Покрытие бизнес-логики не измеряется; процента покрытия в отчётах нет (задача #13).
 - Проверки метрик подтверждены в отдельном тестовом окружении 7 декабря 2026 на базе
   `10b3659` ([metrics-validation.md](metrics-validation.md)). На commit `aa1dcc1` они входят
@@ -169,14 +169,21 @@ telegram webhook
                 ├─ PostgreSQL: задачи и история
                 └─ outbox + analytics.outbox.publish
                     └─ MassTransit publish
-                        └─ dashboard: consumer + INSERT события
+                        └─ dashboard: consumer + INSERT события/notification
+                            └─ dashboard.signalr.send → IHubContext.SendAsync
 ```
 
 - `ingestion` — HTTP-запрос webhook и публикация события.
 - `analytics` — приём события, ожидание батча, вызов LLM, запись задач и outbox.
 - `dashboard` — приём события и запись в свою БД.
 
-Связь между фоновыми шагами хранится в БД в колонке `trace_parent` (`inbox_events`, `analysis_batches`, `outbox_messages`). Поэтому в Jaeger одна трасса, а не три отдельных.
+Связь между фоновыми шагами хранится в `trace_parent` (`inbox_events`, `analysis_batches`, `outbox_messages`). Dashboard дополнительно сохраняет `trace_parent`, `trace_state`, `correlation_id` в `digest_notifications` в одной транзакции с событием. Nullable-колонки добавляются существующим БД; старые записи продолжают отправляться.
+
+`dashboard.signalr.send` — Producer span на объединение chat/date. Основной parent — первое уведомление с валидным W3C context по порядку created_at/event_id; остальные контексты представлены ActivityLinks с event ID, включая отдельные исходные трассы. Объединение разных дат создаёт разные spans. Без сохранённого контекста создаётся корневая трасса. Span содержит число событий, название операции и результат; payload, initData, chat/manager ID не добавляются.
+
+Ошибка отправки оставляет записи pending при rollback. Следующий worker читает сохранённые context/correlation и создаёт новую попытку с теми же причинами. Уведомления остаются at-least-once; повтор возможен после отправки до commit. Авторизация и группы получателей не меняются.
+
+Граница доказательства — завершение серверного `IHubContext.SendAsync`, а не получение сообщения браузером. Клиентского receive-span и trace-метаданных в payload нет.
 
 ## Как искать
 

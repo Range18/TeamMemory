@@ -3,6 +3,8 @@ using GroupDashboard.Api.Data;
 using GroupDashboard.Api.Entities;
 using Microsoft.EntityFrameworkCore;
 using Shared.Contracts.Analytics;
+using System.Diagnostics;
+using Shared.Observability;
 
 namespace GroupDashboard.Api.Services;
 
@@ -53,12 +55,15 @@ public sealed class AnalyticsEventInbox(AppDbContext db,
                 EventId = message.EventId,
                 ChatId = chatId,
                 OccurredAtUtc = occurredAt,
-                CreatedAtUtc = receivedAt
+                CreatedAtUtc = receivedAt,
+                TraceParent = TeamMemoryTelemetry.CurrentTraceParent,
+                TraceState = Activity.Current?.TraceStateString,
+                CorrelationId = CorrelationContext.Current ?? message.CorrelationId
             });
             await db.SaveChangesAsync(ct);
         }
         await transaction.CommitAsync(ct);
         if (inserted == 1)
-            logger.LogDebug("Saved analytics event {EventId} for chat {ChatId}.", message.EventId, chatId);
+            logger.LogInformation("Saved analytics event {EventId}.", message.EventId);
     }
 }

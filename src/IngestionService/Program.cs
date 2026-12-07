@@ -25,6 +25,7 @@ builder.AddTeamMemoryTracing("teammemory-ingestion", tracing => tracing.AddAspNe
         && !context.Request.Path.StartsWithSegments("/metrics")));
 
 var rabbitMq = builder.Configuration.GetSection("RabbitMq");
+builder.AddTeamMemoryLogging("teammemory-ingestion");
 builder.Services.AddTeamMemoryMetrics("teammemory-ingestion");
 builder.Services.AddTeamMemoryHealth(builder.Configuration);
 var telegramBotToken = builder.Configuration["TELEGRAM_BOT_TOKEN"];
@@ -50,6 +51,7 @@ builder.Services.AddMassTransit(x =>
 {
     x.UsingRabbitMq((context, cfg) =>
     {
+        cfg.UsePublishFilter(typeof(CorrelationPublishFilter<>), context);
         cfg.Host(
             rabbitMq["Host"] ?? "localhost",
             rabbitMq.GetValue<ushort>("Port", 5672),
@@ -64,6 +66,7 @@ builder.Services.AddMassTransit(x =>
 });
 
 var app = builder.Build();
+app.UseTeamMemoryCorrelation();
 app.UseTeamMemoryMetrics();
 app.UseTeamMemoryHealth();
 

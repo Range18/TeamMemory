@@ -52,6 +52,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
         var notification = modelBuilder.Entity<DigestNotificationEntity>();
         notification.ToTable("digest_notifications");
+        notification.Property(n => n.TraceParent).HasColumnName("trace_parent");
+        notification.Property(n => n.TraceState).HasColumnName("trace_state");
+        notification.Property(n => n.CorrelationId).HasColumnName("correlation_id");
         notification.HasKey(n => n.EventId);
         notification.Property(n => n.EventId).HasColumnName("event_id");
         notification.Property(n => n.ChatId).HasColumnName("chat_id");

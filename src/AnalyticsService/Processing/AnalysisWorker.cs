@@ -50,6 +50,9 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
         var started = Stopwatch.GetTimestamp();
         var outcome = "error";
         using var activity = TeamMemoryTelemetry.StartActivity("analytics.batch.process", ActivityKind.Internal, batch.TraceParent);
+        var correlationId = await db.InboxEvents.AsNoTracking().Where(e => e.BatchId == id)
+            .OrderBy(e => e.ReceivedAt).ThenBy(e => e.EventId).Select(e => e.CorrelationId).FirstOrDefaultAsync(ct);
+        using var correlation = CorrelationContext.Push(correlationId ?? id.ToString("N"));
         activity?.SetTag("analytics.batch.id", id);
         activity?.SetTag("analytics.batch.revision", batch.Input.Revision);
         activity?.SetTag("analytics.batch.attempt", batch.Attempts);

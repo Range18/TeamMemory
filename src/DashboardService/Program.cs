@@ -14,6 +14,7 @@ using Shared.Observability;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddTeamMemoryLogging("teammemory-dashboard");
 builder.Services.AddTeamMemoryMetrics("teammemory-dashboard");
 builder.AddTeamMemoryTracing("teammemory-dashboard", tracing =>
 {
@@ -74,6 +75,7 @@ builder.Services.AddMassTransit(x =>
     x.UsingRabbitMq((context, cfg) =>
     {
         cfg.UseConsumeFilter(typeof(InitializationFilter<>), context);
+        cfg.UseConsumeFilter(typeof(CorrelationConsumeFilter<>), context);
         cfg.Host(
             rabbitMq["Host"] ?? "localhost",
             rabbitMq.GetValue<ushort>("Port", 5672),
@@ -137,6 +139,7 @@ builder.Services.AddTeamMemoryInitialization(async (services, ct) =>
 });
 
 var app = builder.Build();
+app.UseTeamMemoryCorrelation();
 app.UseTeamMemoryMetrics();
 app.UseTeamMemoryHealth();
 

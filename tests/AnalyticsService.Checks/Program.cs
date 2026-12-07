@@ -26,6 +26,14 @@ if (args.Contains("--health-only"))
     return;
 }
 
+if (args.Contains("--telemetry-only"))
+{
+    await TelemetryChecks.RunHttp();
+    await TelemetryChecks.RunDatabase(Environment.GetEnvironmentVariable("ANALYTICS_CHECKS_CONNECTION")
+        ?? "Host=localhost;Port=5433;Username=teammemory;Password=teammemory");
+    return;
+}
+
 if (args.Contains("--llm-api-only"))
 {
     await LlmApiChecks.Run();
@@ -54,6 +62,7 @@ await TelegramDeliveryChecks.Run();
 await LlmApiChecks.Run();
 await MetricsChecks.RunHttp();
 await HealthChecks.RunHttp();
+await TelemetryChecks.RunHttp();
 if (args.Contains("--analysis-only")) return;
 
 // Only create/drop a uniquely named test database; never modify the supplied database.
@@ -92,6 +101,7 @@ try
     await PersistenceCompatibilityChecks.Run(factory);
     await RecoveryAndGitChecks.Run(factory);
     await TraceContextChecks.Run(factory);
+    await TelemetryChecks.RunDatabase(connection.ConnectionString);
     await MetricsChecks.RunDatabase(factory);
     Console.WriteLine("All PostgreSQL ORM checks passed.");
 }

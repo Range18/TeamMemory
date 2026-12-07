@@ -11,8 +11,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddTeamMemoryTracing("teammemory-analytics", tracing => tracing.AddNpgsql());
 builder.Services.AddTeamMemoryMetrics("teammemory-analytics");
 
-builder.Logging.ClearProviders();
-builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
+builder.AddTeamMemoryLogging("teammemory-analytics");
 
 builder.Services.AddAnalytics(builder.Configuration);
 builder.Services.AddTeamMemoryHealth(builder.Configuration, requiresInitialization: true,
@@ -46,5 +45,6 @@ if (args.Contains("--queues") || args.Contains("--batch"))
     return;
 }
 host.UseTeamMemoryMetrics();
+host.UseTeamMemoryCorrelation();
 host.UseTeamMemoryHealth();
 host.Run();

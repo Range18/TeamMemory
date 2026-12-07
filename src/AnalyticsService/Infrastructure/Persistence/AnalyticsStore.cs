@@ -67,7 +67,7 @@ public sealed partial class AnalyticsStore(IDbContextFactory<AnalyticsDbContext>
             Author = dto.SenderUsername,
             Text = dto.Text,
             OccurredAt = dto.OccurredAt,
-            CorrelationId = dto.CorrelationId,
+            CorrelationId = CorrelationContext.Current ?? dto.CorrelationId,
             Payload = JsonSerializer.Serialize(message),
             TraceParent = TeamMemoryTelemetry.CurrentTraceParent
         });
@@ -234,7 +234,8 @@ public sealed partial class AnalyticsStore(IDbContextFactory<AnalyticsDbContext>
             Payload = AnalysisJson.Write(change.Change),
             EffectiveAt = change.EffectiveAt.ToUniversalTime()
         }));
-        foreach (var message in result.Events) Enqueue(db, message);
+        foreach (var message in result.Events)
+            Enqueue(db, message with { CorrelationId = CorrelationContext.Current ?? message.CorrelationId });
         batch.Status = "applied";
         batch.Error = null;
         try { await db.SaveChangesAsync(ct); }

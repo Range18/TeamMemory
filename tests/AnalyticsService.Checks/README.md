@@ -60,3 +60,12 @@ dotnet run --project tests/AnalyticsService.Checks/AnalyticsService.Checks.cspro
 По умолчанию используется `localhost:5433`, пользователь и пароль `teammemory`. Для другого сервера задайте переменную `ANALYTICS_CHECKS_CONNECTION` со строкой подключения. Пользователю нужно право создания БД.
 
 Проверки создают отдельную БД с уникальным именем `analytics_orm_checks_<guid>` и удаляют её в `finally`. База из переданной строки подключения не изменяется. При аварийном завершении процесса тестовая БД может остаться на сервере.
+
+## Проверки телеметрии (#10)
+
+`--telemetry-only` проверяет JSON stdout трёх сервисов, correlation headers,
+исключение синтетических секретов и durable context SignalR в отдельной БД PostgreSQL.
+Сценарии: schema upgrade, дубликаты событий, ActivityLinks при объединении,
+retry после ошибки, новый worker с разрывом execution context и legacy notifications.
+Проверки также включены в обычный полный прогон. Команды ELK/Jaeger и ограничения:
+[logging.md](../../docs/logging.md), [telemetry-validation.md](../../docs/telemetry-validation.md).

@@ -1,0 +1,74 @@
+# Optional local ELK stack. Combine with docker-compose.yml (or production Compose).
+x-logging: &logging
+  driver: fluentd
+  options:
+    fluentd-address: "127.0.0.1:${LOG_COLLECTOR_PORT:-24224}"
+    fluentd-async: "true"
+    fluentd-buffer-limit: "8192"
+    tag: "teammemory.{{.Name}}"
+
+services:
+  analytics:
+    logging: *logging
+    environment:
+      Logging__LogLevel__Default: ${LOG_LEVEL:-Information}
+  dashboard:
+    logging: *logging
+    environment:
+      Logging__LogLevel__Default: ${LOG_LEVEL:-Information}
+  ingestion:
+    logging: *logging
+    environment:
+      Logging__LogLevel__Default: ${LOG_LEVEL:-Information}
+  log-collector:
+    image: fluent/fluent-bit:3.2.10
+    restart: unless-stopped
+    ports: ["127.0.0.1:${LOG_COLLECTOR_PORT:-24224}:24224"]
+    volumes:
+      - ./deploy/logging/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
+      - ./deploy/logging/parsers.conf:/fluent-bit/etc/parsers.conf:ro
+    depends_on: [logstash]
+    mem_limit: 128m
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.10
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports: ["127.0.0.1:${ELASTICSEARCH_PORT:-9200}:9200"]
+    volumes: ["elk-data:/usr/share/elasticsearch/data"]
+    mem_limit: 1536m
+    healthcheck:
+      test: [CMD-SHELL, "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow' >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.17.10
+    restart: unless-stopped
+    environment:
+      LS_JAVA_OPTS: -Xms256m -Xmx256m
+      XPACK_MONITORING_ENABLED: "false"
+      PIPELINE_WORKERS: "1"
+    volumes:
+      - ./deploy/logging/logstash.conf:/usr/share/logstash/pipeline/logstash.conf:ro
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    mem_limit: 768m
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.17.10
+    restart: unless-stopped
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      TELEMETRY_ENABLED: "false"
+      NODE_OPTIONS: --max-old-space-size=512
+    ports: ["127.0.0.1:${KIBANA_PORT:-5601}:5601"]
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    mem_limit: 1024m
+
+volumes:
+  elk-data:

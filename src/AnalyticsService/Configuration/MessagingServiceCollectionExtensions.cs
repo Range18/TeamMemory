@@ -33,6 +33,8 @@ public static class MessagingServiceCollectionExtensions
             registration.UsingRabbitMq((context, bus) =>
             {
                 bus.UseConsumeFilter(typeof(InitializationFilter<>), context);
+                bus.UseConsumeFilter(typeof(CorrelationConsumeFilter<>), context);
+                bus.UsePublishFilter(typeof(CorrelationPublishFilter<>), context);
                 bus.Host(
                     rabbitMq["Host"] ?? "localhost",
                     rabbitMq.GetValue<ushort>("Port", 5672),
