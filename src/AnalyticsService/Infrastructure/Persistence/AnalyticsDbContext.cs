@@ -34,6 +34,7 @@ public sealed class AnalyticsDbContext(DbContextOptions<AnalyticsDbContext> opti
         batches.Property(e => e.Sequence).UseIdentityByDefaultColumn();
         batches.Property(e => e.Input).HasColumnType("jsonb");
         batches.Property(e => e.Result).HasColumnType("jsonb");
+        batches.Property(e => e.Review).HasColumnType("jsonb");
         batches.HasIndex(e => e.NextAttemptAt).HasDatabaseName("ix_batches_ready");
 
         var tasks = modelBuilder.Entity<TaskEntity>();
