@@ -180,11 +180,11 @@ cd frontend && npm ci && npm run lint && npm run build
 ## Фактические доказательства
 
 Результаты ниже приведены с датой, commit SHA и командой/источником. Это не отчёт о
-новом прогоне в текущей ветке: повторные проверки на `context-refactor` не выполнялись,
-и старые PASS не переносятся на новый commit.
+новом прогоне в текущей ветке: старые PASS не переносятся на новый commit.
 
 | Проверка | Дата и commit | Команда/источник | Результат |
 | --- | --- | --- | --- |
+| CI: build, `--analysis-only`, PostgreSQL, RabbitMQ, health smoke, frontend, docker, k8s | 2026-12-07, `8a1ded8` | [CI run 47823701205](https://github.com/Range18/TeamMemory/actions/runs/47823701205) | success: `quality`, `backend`, `frontend`, 4 `docker`, `kubernetes`, `ci-ok` |
 | CI: build, `--analysis-only`, PostgreSQL, RabbitMQ, frontend, docker | 2026-12-06, `aa1dcc1` | [CI run 47696590829](https://github.com/Range18/TeamMemory/actions/runs/47696590829) | success |
 | CI: форматирование, анализаторы, lint, тесты и docker | 2026-12-07, `2123d02` | [CI run 47711268324](https://github.com/Range18/TeamMemory/actions/runs/47711268324) | success: `quality`, `backend`, `frontend`, `docker`, `ci-ok` |
 | Release: GHCR build/push + SSH Compose deploy | 2026-12-06, `2ee4198` (v0.3.0) | [Release run 47632522000](https://github.com/Range18/TeamMemory/actions/runs/47632522000) | historical; заменено k3s CD в #24 |

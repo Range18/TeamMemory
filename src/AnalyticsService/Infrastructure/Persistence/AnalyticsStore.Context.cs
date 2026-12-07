@@ -17,10 +17,13 @@ public sealed partial class AnalyticsStore
         var originals = new List<InboxEvent>();
         var seen = incoming.Select(e => e.MessageId).ToHashSet();
         var frontier = incoming;
+        var targetLimitReached = false;
         for (var depth = 0; depth < settings.ReplyDepth; depth++)
         {
-            var targets = frontier.Select(e => ReplyContextBuilder.ReadEvent(e).ReplyToMessageId)
-                .OfType<long>().Where(id => id > 0 && !seen.Contains(id)).Distinct().Take(100).ToArray();
+            var candidates = frontier.Select(e => ReplyContextBuilder.ReadEvent(e).ReplyToMessageId)
+                .OfType<long>().Where(id => id > 0 && !seen.Contains(id)).Distinct().ToArray();
+            var targets = candidates.Take(100).ToArray();
+            if (candidates.Length > targets.Length) targetLimitReached = true;
             if (targets.Length == 0) break;
             seen.UnionWith(targets);
             frontier = await scoped.Where(e => targets.Contains(e.MessageId)).ToArrayAsync(ct);
@@ -71,7 +74,12 @@ public sealed partial class AnalyticsStore
             var tasks = history.Where(h => AnalysisJson.Read<AnalysisChange>(h.Payload).EvidenceEventIds.Any(ids.Contains))
                 .Select(h => h.TaskId).Distinct().ToArray();
             linked.UnionWith(tasks);
-            if (contexts.TryGetValue(id, out var context)) contexts[id] = context with { TaskIds = tasks };
+            if (contexts.TryGetValue(id, out var context))
+                contexts[id] = context with
+                {
+                    TaskIds = tasks,
+                    Reasons = tasks.Length > 0 ? context.Reasons.Append("history").Distinct().ToArray() : context.Reasons
+                };
         }
         var references = incoming.SelectMany(e => ExternalReferences.Extract(e.Text))
             .Concat(contexts.Values.SelectMany(c => ExternalReferences.Extract(c.Text ?? ""))).Distinct().Take(50).ToArray();
@@ -105,6 +113,14 @@ public sealed partial class AnalyticsStore
             return new AnalysisExternalObject(reference, fact != null, fact?.Kind, fact?.Details,
                 states.Where(t => t.ExternalReferences.Contains(reference, StringComparer.OrdinalIgnoreCase)).Select(t => t.Id).ToArray());
         }).ToArray();
+        var truncations = new List<string>();
+        if (frontier.Any(e => ReplyContextBuilder.ReadEvent(e).ReplyToMessageId is { } id && !seen.Contains(id)))
+            truncations.Add("reply_depth_limit_reached");
+        if (targetLimitReached) truncations.Add("reply_target_limit_reached");
+        var replyTargetCount = incoming.Select(e => ReplyContextBuilder.ReadEvent(e).ReplyToMessageId)
+            .Where(id => id is > 0 && !newIds.Contains(id.Value)).Distinct().Count();
+        if (replyTargetCount > ReplyContextBuilder.MaxContextMessages)
+            truncations.Add("reply_context_limit_reached");
         var input = new AnalysisInput(batch.Id, batch.TeamId, built.Messages, tasksForInput)
         {
             SourceInstance = batch.SourceInstance,
@@ -116,8 +132,7 @@ public sealed partial class AnalyticsStore
             TaskHistory = taskHistory,
             Participants = participants,
             ExternalObjects = external,
-            Truncations = frontier.Any(e => ReplyContextBuilder.ReadEvent(e).ReplyToMessageId is { } id && !seen.Contains(id))
-                ? ["reply_depth_limit_reached"] : []
+            Truncations = truncations.ToArray()
         };
         return ContextBudget.Fit(input, settings.RequestByteBudget, llmOptions?.Value.MaxTokens ?? 1500);
     }

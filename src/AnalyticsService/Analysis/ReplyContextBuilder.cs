@@ -28,22 +28,17 @@ public static class ReplyContextBuilder
             var scope = group.First();
             var original = originals.SingleOrDefault(e => e.MessageId == group.Key
                 && e.SourceInstance == scope.SourceInstance && e.ChatId == scope.ChatId && e.TeamId == scope.TeamId);
-            if (original is not null)
-            {
-                context.Add(new(group.Key, original.EventId, original.EmployeeId, original.Author,
-                    Limit(original.Text), original.OccurredAt, string.IsNullOrWhiteSpace(original.Text))
-                {
-                    TextTruncated = original.Text.Length > MaxContextTextLength
-                });
-                continue;
-            }
-            var snapshot = group.Select(e => events[e.EventId].ReplyToMessage).Where(s => s is not null
-                && s.MessageId == group.Key && s.ChatId == scope.ChatId)
+            var snapshot = group.Select(e => events[e.EventId].ReplyToMessage)
+                .Where(s => s is not null && s.MessageId == group.Key && s.ChatId == scope.ChatId)
                 .OrderByDescending(s => !string.IsNullOrWhiteSpace(s!.Text)).FirstOrDefault();
-            context.Add(new(group.Key, null, snapshot?.SenderId, snapshot?.SenderUsername,
-                Limit(snapshot?.Text), snapshot?.OccurredAt, string.IsNullOrWhiteSpace(snapshot?.Text))
+            // The stored event is authoritative, but the Ingestion snapshot is a fallback for
+            // fields the stored event does not have (for example a media caption or author).
+            var text = string.IsNullOrWhiteSpace(original?.Text) ? snapshot?.Text : original?.Text;
+            var author = string.IsNullOrWhiteSpace(original?.Author) ? snapshot?.SenderUsername : original?.Author;
+            context.Add(new(group.Key, original?.EventId, original?.EmployeeId ?? snapshot?.SenderId, author,
+                Limit(text), original?.OccurredAt ?? snapshot?.OccurredAt, string.IsNullOrWhiteSpace(text))
             {
-                TextTruncated = snapshot?.Text?.Length > MaxContextTextLength
+                TextTruncated = text?.Length > MaxContextTextLength
             });
         }
         return (messages, context.ToArray());

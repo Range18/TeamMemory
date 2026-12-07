@@ -50,10 +50,11 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
         var started = Stopwatch.GetTimestamp();
         var outcome = "error";
         using var activity = TeamMemoryTelemetry.StartActivity("analytics.batch.process", ActivityKind.Internal, batch.TraceParent);
-        var correlationId = await db.InboxEvents.AsNoTracking().Where(e => e.BatchId == id)
-            .OrderBy(e => e.ReceivedAt).ThenBy(e => e.EventId).Select(e => e.CorrelationId).FirstOrDefaultAsync(ct);
-        using var correlation = CorrelationContext.Push(correlationId ?? id.ToString("N"));
+        var firstEvent = await db.InboxEvents.AsNoTracking().Where(e => e.BatchId == id)
+            .OrderBy(e => e.ReceivedAt).ThenBy(e => e.EventId).Select(e => new { e.CorrelationId, e.EventId }).FirstOrDefaultAsync(ct);
+        using var correlation = CorrelationContext.Push(firstEvent?.CorrelationId ?? id.ToString("N"));
         activity?.SetTag("analytics.batch.id", id);
+        activity?.SetTag("analytics.batch.first_event_id", firstEvent?.EventId);
         activity?.SetTag("analytics.batch.revision", batch.Input.Revision);
         activity?.SetTag("analytics.batch.attempt", batch.Attempts);
         activity?.SetTag("analytics.batch.messages", batch.Input.Messages.Length);
@@ -82,8 +83,8 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
             var applied = TaskChangeApplier.Apply(batch.Input, result, options.Value.MinimumConfidence);
             await AnalyticsStore.Apply(db, batch.Input, applied, ct, checkpoint);
             outcome = "applied";
-            logger.LogInformation("Applied batch {BatchId} revision {Revision}, team {TeamId}, source {SourceInstance}, chat {ChatId}, thread {ThreadId}, attempt {Attempt}, changes {ChangeCount}, context {ContextCount}, unavailable {UnavailableCount}, truncations {Truncations}",
-                id, batch.Input.Revision, batch.Input.TeamId, batch.Input.SourceInstance, batch.Input.ChatId, batch.Input.ThreadId,
+            logger.LogInformation("Applied batch {BatchId} first event {EventId} revision {Revision}, team {TeamId}, source {SourceInstance}, chat {ChatId}, thread {ThreadId}, attempt {Attempt}, changes {ChangeCount}, context {ContextCount}, unavailable {UnavailableCount}, truncations {Truncations}",
+                id, firstEvent?.EventId, batch.Input.Revision, batch.Input.TeamId, batch.Input.SourceInstance, batch.Input.ChatId, batch.Input.ThreadId,
                 batch.Attempts + (batch.Result is null ? 1 : 0), applied.Changes.Length, batch.Input.ContextMessages.Length,
                 batch.Input.ContextMessages.Count(c => c.ContentUnavailable), string.Join(",", batch.Input.Truncations));
             activity?.SetTag("analytics.batch.status", "applied");
@@ -95,7 +96,7 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
             await store.Reanalyse(db, id, "state_changed_during_analysis", ct);
             outcome = "reanalyse";
             activity?.SetTag("analytics.batch.status", "reanalyse");
-            logger.LogWarning("Reanalysing batch {BatchId}, revision {Revision}", id, batch.Input.Revision);
+            logger.LogWarning("Reanalysing batch {BatchId} first event {EventId}, revision {Revision}", id, firstEvent?.EventId, batch.Input.Revision);
         }
         catch (LlmDeliveryException exception) when (exception.Permanent)
         {
@@ -115,7 +116,7 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
             activity?.SetTag("analytics.batch.status", "needs_review");
             activity?.SetTag("analytics.batch.error_type", exception.GetType().Name);
             activity?.SetStatus(ActivityStatusCode.Error, exception.GetType().Name);
-            logger.LogWarning("Batch {BatchId} requires review", id);
+            logger.LogWarning("Batch {BatchId} first event {EventId}, revision {Revision} requires review", id, firstEvent?.EventId, batch.Input.Revision);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -142,7 +143,7 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
             outcome = failed ? "failed" : "retry";
             activity?.SetTag("analytics.batch.error_type", exception.GetType().Name);
             activity?.SetStatus(ActivityStatusCode.Error, exception.GetType().Name);
-            logger.LogWarning("Batch {BatchId} attempt failed: {ErrorType}", id, exception.GetType().Name);
+            logger.LogWarning("Batch {BatchId} first event {EventId}, revision {Revision} attempt {Attempt} failed: {ErrorType}", id, firstEvent?.EventId, batch.Input.Revision, batch.Attempts + 1, exception.GetType().Name);
         }
         finally
         {

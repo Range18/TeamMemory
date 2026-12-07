@@ -1,51 +1,60 @@
 # Матрица сценариев Analytics
 
-Номера соответствуют [задаче](../../docs/tasks/task_analytics_context_and_delivery_scenarios.md). Для каждой строки ниже указана автоматическая проверка. Наличие проверки не означает результат PASS.
+Номера соответствуют [задаче](../../docs/tasks/task_analytics_context_and_delivery_scenarios.md). Для каждой строки указана автоматическая проверка и результат на CI run [47823701205](https://github.com/Range18/TeamMemory/actions/runs/47823701205), commit `8a1ded8`, 2026-12-07. Локальный Windows-прогон не выполнялся из-за Application Control; результаты подтверждены CI, а не локальным запуском.
 
-На предыдущем этапе локальная сборка решения и проекта проверок проходила; на ветке `context-refactor` она не перепроверялась. Локальный запуск в Windows не подтверждён: Windows Application Control блокирует исполняемый файл проверок; Docker daemon в этой среде недоступен. Строки ниже описывают проверки, а не результат PASS.
+| № | Сценарий | Проверка | Результат |
+| --- | --- | --- | --- |
+| 1 | Idle-порог | `Program.CheckBatchingAndApplication`: время получения сдвигается за idle-порог | PASS (CI 47823701205) |
+| 2 | Максимальное ожидание при активной переписке | `Program.CheckBatchingAndApplication`: старое и новое сообщения, max-wait | PASS (CI 47823701205) |
+| 3 | Лимит сообщений и остаток | `DeliveryScenarioChecks.CheckContextSelection`: 4 сообщения, лимит 3, оставшееся событие сохраняется | PASS (CI 47823701205) |
+| 4 | Сообщение во время LLM | `DeliveryScenarioChecks.CheckInFlightArrival`: доставка в callback анализатора, проверка неизменного входа | PASS (CI 47823701205) |
+| 5 | Reply внутри батча | `ReplyContextChecks`: два новых сообщения, без контекстного дубликата | PASS (CI 47823701205) |
+| 6 | Reply на старый батч | `Program.CheckReplyBatches`: старый батч остаётся applied, исходное сообщение не переносится | PASS (CI 47823701205) |
+| 7 | Продолжение без reply | `DeliveryScenarioChecks.CheckContextAndRevisions`, `ContextScenarioChecks`: история, последние сообщения и обновление задачи | PASS (CI 47823701205) |
+| 8 | Ответ другого участника | `Program.CheckReplyBatches`, `ContextScenarioChecks`: задача другого автора, сохранение исполнителя | PASS (CI 47823701205) |
+| 9 | Несколько ответов, цепочки и циклы | `ReplyContextChecks`, `DeliveryScenarioChecks.CheckContextSelection`: дедупликация, цепочка из 3 звеньев с циклом | PASS (CI 47823701205) |
+| 10 | Исходного сообщения нет в inbox | `Program.CheckReplyBatches`, `ReplyContextChecks`: запасной снимок после хранения | PASS (CI 47823701205) |
+| 11 | Нет текста или исходного сообщения | `ReplyContextChecks`: unavailable, анонимный/нетекстовый снимок | PASS (CI 47823701205) |
+| 12 | Повтор EventId | `Program.CheckDeduplication`: шесть параллельных доставок | PASS (CI 47823701205) |
+| 13 | Новое EventId того же сообщения | `Program.CheckDeduplication`, `DeliveryScenarioChecks.CheckEdits`: создание и отдельная ревизия | PASS (CI 47823701205) |
+| 14 | Одинаковые ID разных источников/чатов | `ReplyContextChecks`, `Program.CheckBatchingAndApplication`: изоляция источников/чатов/команд/тем | PASS (CI 47823701205) |
+| 15 | Неупорядоченная доставка, одинаковые timestamps | `DeliveryScenarioChecks.CheckContextSelection`: порядок по времени/MessageId и исключение будущего контекста | PASS (CI 47823701205) |
+| 16 | Позднее старое сообщение | `DeliveryScenarioChecks.CheckContextAndRevisions`: review вместо отката состояния | PASS (CI 47823701205) |
+| 17 | Неверное будущее время | `DeliveryScenarioChecks.CheckEdits`: source_clock_in_future; старое время — сценарий 16 | PASS (CI 47823701205) |
+| 18 | Тайм-аут, отмена, HTTP 429/5xx | `LlmApiChecks`, `DeliveryScenarioChecks.CheckWorkerFailures`: HTTP-ошибки, тайм-аут, Retry-After | PASS (CI 47823701205) |
+| 19 | Неверная авторизация/конфигурация LLM | `ContextScenarioChecks`, `DeliveryScenarioChecks.CheckWorkerFailures`: 401 без повторной горячей петли | PASS (CI 47823701205) |
+| 20 | Невалидный/обрезанный/неоднозначный ответ | `LlmApiChecks`, `TaskChangeApplierChecks`, `ContextScenarioChecks`: JSON, finish_reason, уверенность, отсутствие частичного применения | PASS (CI 47823701205) |
+| 21 | Сбой до фиксации inbox / публикации | `DeliveryScenarioChecks.CheckCrashBoundaries`, `TelegramDeliveryChecks`, `RabbitDeliveryChecks`: rollback, ожидание publish, ошибка не подтверждается как успех | PASS (CI 47823701205) |
+| 22 | Inbox сохранён, подтверждение потеряно | `DeliveryScenarioChecks.CheckCrashBoundaries`, `RabbitDeliveryChecks`: сбой после commit и redelivery без ack | PASS (CI 47823701205) |
+| 23 | Сбой формирования батча | `DeliveryScenarioChecks.CheckCrashBoundaries`: ошибка после SaveChanges до commit, отсутствие привязки | PASS (CI 47823701205) |
+| 24 | Сбой до сохранения ответа модели | `DeliveryScenarioChecks.CheckModelRecovery("model_before_save")`: повтор внешнего вызова допустим | PASS (CI 47823701205) |
+| 25 | Ответ сохранён, применение ещё не произошло | `DeliveryScenarioChecks.CheckModelRecovery("model_after_save")`: повтор без нового вызова модели | PASS (CI 47823701205) |
+| 26 | Сбой применения задач | `DeliveryScenarioChecks.CheckCrashBoundaries`, `Program.CheckVersionConflict`: rollback и восстановление после commit | PASS (CI 47823701205) |
+| 27 | Применено, но не опубликовано | `Program.CheckBatchingAndApplication`, `Program.CheckOutboxDelivery`: pending outbox и последующая публикация | PASS (CI 47823701205) |
+| 28 | Публикация произошла, отметка потеряна | `RecoveryAndGitChecks.CheckOutboxRestart`, `PersistenceCompatibilityChecks.CheckDashboard`: повтор с тем же EventId, одна запись и уведомление | PASS (CI 47823701205) |
+| 29 | Повтор первого батча отложен | `DeliveryScenarioChecks.CheckQueueOrder`: следующий того же ключа ждёт, другой ключ доступен | PASS (CI 47823701205) |
+| 30 | Версия задачи изменилась во время анализа | `Program.CheckVersionConflict`, `DeliveryScenarioChecks.CheckContextAndRevisions`, `Program.CheckRisk`: конфликт, новая ревизия, сохранение предыдущего результата | PASS (CI 47823701205) |
+| 31 | Лимит попыток, review и решение оператора | `DeliveryScenarioChecks.CheckWorkerFailures`, `CheckQueueOrder`, `CheckContextAndRevisions`: failed, лимит ревизий, skip/correct с аудитом | PASS (CI 47823701205) |
+| 32 | Несколько реплик и освобождение блокировок | `Program.CheckLocks`, `CheckDeduplication`, `DeliveryScenarioChecks.CheckCrashBoundaries`: исключение работника/издателя, освобождение, идемпотентность | PASS (CI 47823701205) |
+| 33 | Редактирование до обработки оригинала | `DeliveryScenarioChecks.CheckEdits`: edit до create, в анализе актуальный текст | PASS (CI 47823701205) |
+| 34 | Редактирование после применения | `DeliveryScenarioChecks.CheckEdits`: отдельная ревизия и review; исправление результата — `CheckContextAndRevisions` | PASS (CI 47823701205) |
+| 35 | Старое редактирование после нового | `DeliveryScenarioChecks.CheckEdits`: разные UpdateId одной секунды, старая версия superseded | PASS (CI 47823701205) |
+| 36 | Старые данные/снимки после рестарта | `ReplyContextChecks`, `PersistenceCompatibilityChecks.CheckUpgrade`, `Program.CheckReplyBatches`: старый JSON, реальное дополнение старой схемы, восстановление входа | PASS (CI 47823701205) |
+| 37 | Имена и внешние ссылки | `ContextScenarioChecks`, `RecoveryAndGitChecks`: делегирование, неоднозначное имя, Git namespace и запрет автозавершения | PASS (CI 47823701205) |
+| 38 | Превышение бюджета | `ContextScenarioChecks`: сокращение с отметкой, обязательный контекст не обрезается, review при нехватке бюджета | PASS (CI 47823701205) |
 
-Фактическое доказательство: CI run [47696590829](https://github.com/Range18/TeamMemory/actions/runs/47696590829) завершён успешно 2026-12-06 на commit `aa1dcc1`. Job `backend` выполнил `dotnet build`, `--analysis-only`, полный прогон `AnalyticsService.Checks` с PostgreSQL и `--rabbit-only`; job `docker` собрал четыре образа. Это подтверждает выполнение в CI на указанном commit, но не локальный прогон и не сценарии с реальными Telegram/LLM. На ветке `context-refactor` повторный прогон не выполнялся, поэтому отдельные строки не переводятся в PASS автоматически.
+Итог: 38/38 PASS в CI run 47823701205; 0 fail.
 
-| № | Сценарий | Проверка |
-| --- | --- | --- |
-| 1 | Idle-порог | `Program.CheckBatchingAndApplication`: время получения сдвигается за idle-порог |
-| 2 | Максимальное ожидание при активной переписке | `Program.CheckBatchingAndApplication`: старое и новое сообщения, max-wait |
-| 3 | Лимит сообщений и остаток | `DeliveryScenarioChecks.CheckContextSelection`: 4 сообщения, лимит 3, оставшееся событие сохраняется |
-| 4 | Сообщение во время LLM | `DeliveryScenarioChecks.CheckInFlightArrival`: доставка в callback анализатора, проверка неизменного входа |
-| 5 | Reply внутри батча | `ReplyContextChecks`: два новых сообщения, без контекстного дубликата |
-| 6 | Reply на старый батч | `Program.CheckReplyBatches`: старый батч остаётся applied, исходное сообщение не переносится |
-| 7 | Продолжение без reply | `DeliveryScenarioChecks.CheckContextAndRevisions`, `ContextScenarioChecks`: история, последние сообщения и обновление задачи |
-| 8 | Ответ другого участника | `Program.CheckReplyBatches`, `ContextScenarioChecks`: задача другого автора, сохранение исполнителя |
-| 9 | Несколько ответов, цепочки и циклы | `ReplyContextChecks`, `DeliveryScenarioChecks.CheckContextSelection`: дедупликация, цепочка из 3 звеньев с циклом |
-| 10 | Исходного сообщения нет в inbox | `Program.CheckReplyBatches`, `ReplyContextChecks`: запасной снимок после хранения |
-| 11 | Нет текста или исходного сообщения | `ReplyContextChecks`: unavailable, анонимный/нетекстовый снимок |
-| 12 | Повтор EventId | `Program.CheckDeduplication`: шесть параллельных доставок |
-| 13 | Новое EventId того же сообщения | `Program.CheckDeduplication`, `DeliveryScenarioChecks.CheckEdits`: создание и отдельная ревизия |
-| 14 | Одинаковые ID разных источников/чатов | `ReplyContextChecks`, `Program.CheckBatchingAndApplication`: изоляция источников/чатов/команд/тем |
-| 15 | Неупорядоченная доставка, одинаковые timestamps | `DeliveryScenarioChecks.CheckContextSelection`: порядок по времени/MessageId и исключение будущего контекста |
-| 16 | Позднее старое сообщение | `DeliveryScenarioChecks.CheckContextAndRevisions`: review вместо отката состояния |
-| 17 | Неверное будущее время | `DeliveryScenarioChecks.CheckEdits`: source_clock_in_future; старое время — сценарий 16 |
-| 18 | Тайм-аут, отмена, HTTP 429/5xx | `LlmApiChecks`, `DeliveryScenarioChecks.CheckWorkerFailures`: HTTP-ошибки, тайм-аут, Retry-After |
-| 19 | Неверная авторизация/конфигурация LLM | `ContextScenarioChecks`, `DeliveryScenarioChecks.CheckWorkerFailures`: 401 без повторной горячей петли |
-| 20 | Невалидный/обрезанный/неоднозначный ответ | `LlmApiChecks`, `TaskChangeApplierChecks`, `ContextScenarioChecks`: JSON, finish_reason, уверенность, отсутствие частичного применения |
-| 21 | Сбой до фиксации inbox / публикации | `DeliveryScenarioChecks.CheckCrashBoundaries`, `TelegramDeliveryChecks`, `RabbitDeliveryChecks`: rollback, ожидание publish, ошибка не подтверждается как успех |
-| 22 | Inbox сохранён, подтверждение потеряно | `DeliveryScenarioChecks.CheckCrashBoundaries`, `RabbitDeliveryChecks`: сбой после commit и redelivery без ack |
-| 23 | Сбой формирования батча | `DeliveryScenarioChecks.CheckCrashBoundaries`: ошибка после SaveChanges до commit, отсутствие привязки |
-| 24 | Сбой до сохранения ответа модели | `DeliveryScenarioChecks.CheckModelRecovery("model_before_save")`: повтор внешнего вызова допустим |
-| 25 | Ответ сохранён, применение ещё не произошло | `DeliveryScenarioChecks.CheckModelRecovery("model_after_save")`: повтор без нового вызова модели |
-| 26 | Сбой применения задач | `DeliveryScenarioChecks.CheckCrashBoundaries`, `Program.CheckVersionConflict`: rollback и восстановление после commit |
-| 27 | Применено, но не опубликовано | `Program.CheckBatchingAndApplication`, `Program.CheckOutboxDelivery`: pending outbox и последующая публикация |
-| 28 | Публикация произошла, отметка потеряна | `RecoveryAndGitChecks.CheckOutboxRestart`, `PersistenceCompatibilityChecks.CheckDashboard`: повтор с тем же EventId, одна запись и уведомление |
-| 29 | Повтор первого батча отложен | `DeliveryScenarioChecks.CheckQueueOrder`: следующий того же ключа ждёт, другой ключ доступен |
-| 30 | Версия задачи изменилась во время анализа | `Program.CheckVersionConflict`, `DeliveryScenarioChecks.CheckContextAndRevisions`, `Program.CheckRisk`: конфликт, новая ревизия, сохранение предыдущего результата |
-| 31 | Лимит попыток, review и решение оператора | `DeliveryScenarioChecks.CheckWorkerFailures`, `CheckQueueOrder`, `CheckContextAndRevisions`: failed, лимит ревизий, skip/correct с аудитом |
-| 32 | Несколько реплик и освобождение блокировок | `Program.CheckLocks`, `CheckDeduplication`, `DeliveryScenarioChecks.CheckCrashBoundaries`: исключение работника/издателя, освобождение, идемпотентность |
-| 33 | Редактирование до обработки оригинала | `DeliveryScenarioChecks.CheckEdits`: edit до create, в анализе актуальный текст |
-| 34 | Редактирование после применения | `DeliveryScenarioChecks.CheckEdits`: отдельная ревизия и review; исправление результата — `CheckContextAndRevisions` |
-| 35 | Старое редактирование после нового | `DeliveryScenarioChecks.CheckEdits`: разные UpdateId одной секунды, старая версия superseded |
-| 36 | Старые данные/снимки после рестарта | `ReplyContextChecks`, `PersistenceCompatibilityChecks.CheckUpgrade`, `Program.CheckReplyBatches`: старый JSON, реальное дополнение старой схемы, восстановление входа |
-| 37 | Имена и внешние ссылки | `ContextScenarioChecks`, `RecoveryAndGitChecks`: делегирование, неоднозначное имя, Git namespace и запрет автозавершения |
-| 38 | Превышение бюджета | `ContextScenarioChecks`: сокращение с отметкой, обязательный контекст не обрезается, review при нехватке бюджета |
+После этого run в рабочем дереве внесены уточнения по сценариям 7–11 и 38: контекст, связанный с задачей через историю, получает причину `history`; снимок заполняет отсутствующие поля сохранённого reply-сообщения; лимиты reply-контекста отмечаются в `truncations`; диагностические логи содержат первый EventId, ревизию и попытку. На изменённом дереве локально прошли `dotnet build` и `--analysis-only`; полный PostgreSQL/RabbitMQ прогон для этих уточнений не выполнялся и ожидает следующего CI.
+
+Ограничения, которые не входят в автоматический PASS:
+
+- Сценарии 5–11 и 18–20 проверены на детерминированном stub LLM; понимание естественного языка реальной моделью не проверялось.
+- Сценарии 21–28 проверены на изолированных PostgreSQL/RabbitMQ; production-инфраструктура не использовалась.
+- Сценарий 32 проверяет блокировку и повторную доставку, но не реальный кластер из нескольких worker-реплик; в текущей реализации работник анализа один.
+- Сценарий 37 использует синтетические Git-события; реальный Git-коннектор не подключался.
+- Реальный Telegram webhook, реальный LLM и ручной E2E не выполнялись.
+- Telegram передаёт время редактирования с секундной точностью; две правки в одну секунду различаются только `SourceUpdateId`.
 
 Названия локальных функций приведены с именем содержащего класса/файла. Чистые проверки и HTTP-заглушки не подтверждают понимание естественного языка реальной моделью: они проверяют состав контекста и применение детерминированных ответов. RabbitMQ-проверка воспроизводит publisher confirms, потерю ack при закрытии соединения и повторную доставку на настоящем брокере; идемпотентность бизнес-изменений проверяется отдельно на PostgreSQL.
 

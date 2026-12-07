@@ -35,6 +35,14 @@ internal static class ReplyContextChecks
         var stored = ReplyContextBuilder.Build([reply, secondReply], [original]);
         Assert(stored.Context.Length == 1 && stored.Context[0].Text == original.Text
             && stored.Context[0].EventId == original.EventId, "Stored original must win and be deduplicated.");
+        var emptyOriginal = Event(1);
+        emptyOriginal.Text = " ";
+        emptyOriginal.Author = "";
+        var storedWithMissingFields = ReplyContextBuilder.Build([reply], [emptyOriginal]);
+        var storedFallback = storedWithMissingFields.Context.Single();
+        Assert(storedFallback.Text == "Fix authentication" && storedFallback.Author == "Owner"
+            && storedFallback.EventId == emptyOriginal.EventId && !storedFallback.ContentUnavailable,
+            "Snapshot must fill fields missing in the stored original.");
         var fallback = ReplyContextBuilder.Build([reply], []);
         Assert(fallback.Context.Single() is { Text: "Fix authentication", EventId: null, ContentUnavailable: false },
             "Snapshot fallback missing.");

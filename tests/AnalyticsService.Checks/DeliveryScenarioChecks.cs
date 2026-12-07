@@ -73,7 +73,9 @@ internal static class DeliveryScenarioChecks
                 await AnalyticsStore.Apply(db, first.Input, TaskChangeApplier.Apply(first.Input, result, .85), ct);
             await Enqueue(Message(-1003, 2) with { SenderId = 9, Text = "Done" });
             var second = await Next();
-            Assert(second.Input.ContextMessages.Any(c => c.EventId == firstMessage.EventId && c.Reasons.Contains("recent")), "Recent context missing.");
+            Assert(second.Input.ContextMessages.Any(c => c.EventId == firstMessage.EventId
+                    && c.Reasons.Contains("recent") && c.Reasons.Contains("history") && c.TaskIds.Length == 1),
+                "Recent/history context missing.");
             Assert(second.Input.TaskHistory.Any(h => h.Action == "create_task") && second.Input.Tasks.Length == 1,
                 "Continuation missed task history/other author's task.");
             await using (var db = factory.CreateDbContext())
