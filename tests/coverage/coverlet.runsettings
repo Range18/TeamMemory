@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat code coverage">
+        <Configuration>
+          <Format>cobertura</Format>
+          <Include>[AnalyticsService]AnalyticsService.Analysis.TaskChangeApplier,[AnalyticsService]AnalyticsService.Analysis.ReplyContextBuilder,[AnalyticsService]AnalyticsService.Analysis.ContextBudget,[AnalyticsService]AnalyticsService.Analysis.ExternalReferences,[AnalyticsService]AnalyticsService.Analysis.AnalyticsOptions,[AnalyticsService]AnalyticsService.Analysis.LlmApiOptions,[AnalyticsService]AnalyticsService.Contracts.TelegramMessageDto,[AnalyticsService]AnalyticsService.Validation.NotDefaultAttribute,[DashboardService]GroupDashboard.Api.Auth.GroupAccessPolicy,[DashboardService]GroupDashboard.Api.Services.DigestFormatter,[DashboardService]GroupDashboard.Api.Services.GroupDigestService,[IngestionService]IngestionService.Contracts.TelegramEventMapper,[IngestionService]IngestionService.Contracts.TelegramReplyMapper,[Shared.Web]Shared.Web.Authentication.TelegramInitDataValidator</Include>
+          <ExcludeByAttribute>GeneratedCodeAttribute,ExcludeFromCodeCoverageAttribute</ExcludeByAttribute>
+          <SkipAutoProps>true</SkipAutoProps>
+          <DeterministicReport>true</DeterministicReport>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>
