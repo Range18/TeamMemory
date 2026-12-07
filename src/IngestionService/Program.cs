@@ -26,7 +26,7 @@ builder.AddTeamMemoryTracing("teammemory-ingestion", tracing => tracing.AddAspNe
 
 var rabbitMq = builder.Configuration.GetSection("RabbitMq");
 builder.Services.AddTeamMemoryMetrics("teammemory-ingestion");
-builder.Services.Configure<MassTransitHostOptions>(options => options.WaitUntilStarted = true);
+builder.Services.AddTeamMemoryHealth(builder.Configuration);
 var telegramBotToken = builder.Configuration["TELEGRAM_BOT_TOKEN"];
 
 if (string.IsNullOrWhiteSpace(telegramBotToken))
@@ -36,7 +36,6 @@ if (string.IsNullOrWhiteSpace(telegramBotToken))
 }
 
 builder.Services.AddSingleton<ITelegramBotClient>(_ => new TelegramBotClient(telegramBotToken));
-builder.Services.AddHealthChecks();
 builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(45));
 
 var webhookSecret = builder.Configuration["TelegramWebhook:SecretToken"];
@@ -66,7 +65,7 @@ builder.Services.AddMassTransit(x =>
 
 var app = builder.Build();
 app.UseTeamMemoryMetrics();
-app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+app.UseTeamMemoryHealth();
 
 // Explicit maintenance command: configures Telegram without starting the HTTP host or bus.
 if (args.Contains("--register-telegram-webhook", StringComparer.Ordinal))
@@ -96,8 +95,6 @@ if (args.Contains("--register-telegram-webhook", StringComparer.Ordinal))
     return;
 }
 
-app.MapHealthChecks("/health/ready");
-app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 
 app.Use(async (context, next) =>
 {

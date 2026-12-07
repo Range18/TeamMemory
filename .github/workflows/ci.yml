@@ -67,6 +67,9 @@ jobs:
       - name: RabbitMQ delivery checks
         run: dotnet run -c Release --no-build --project tests/AnalyticsService.Checks/AnalyticsService.Checks.csproj -- --rabbit-only
 
+      - name: Health, readiness and container port smoke
+        run: python tests/HealthService.Smoke/run.py
+
   quality:
     name: quality
     runs-on: ubuntu-latest

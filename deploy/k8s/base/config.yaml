@@ -7,7 +7,7 @@ metadata:
 data:
   DOTNET_ENVIRONMENT: Production
   ASPNETCORE_ENVIRONMENT: Production
-  ASPNETCORE_URLS: http://0.0.0.0:8080
+  ASPNETCORE_URLS: http://0.0.0.0:80
   RabbitMq__Host: rabbitmq
   RabbitMq__Port: "5672"
   RabbitMq__VirtualHost: /
@@ -16,6 +16,9 @@ data:
   Telemetry__SamplingRatio: "1.0"
   Metrics__RefreshSeconds: "15"
   Metrics__QueryTimeoutSeconds: "5"
+  Health__ProbeTimeoutSeconds: "2"
+  Health__InitializationTimeoutSeconds: "30"
+  Health__InitializationRetrySeconds: "2"
   LlmApi__Endpoint: https://api.deepseek.com/chat/completions
   LlmApi__Model: deepseek-flash
   LlmApi__TimeoutSeconds: "300"

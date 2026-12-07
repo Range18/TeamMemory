@@ -2,6 +2,7 @@ using AnalyticsService.Consumers;
 using MassTransit;
 using Shared.Contracts.Git;
 using Shared.Contracts.Telegram;
+using Shared.Observability;
 
 namespace AnalyticsService.Configuration;
 
@@ -31,6 +32,7 @@ public static class MessagingServiceCollectionExtensions
 
             registration.UsingRabbitMq((context, bus) =>
             {
+                bus.UseConsumeFilter(typeof(InitializationFilter<>), context);
                 bus.Host(
                     rabbitMq["Host"] ?? "localhost",
                     rabbitMq.GetValue<ushort>("Port", 5672),

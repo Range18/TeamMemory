@@ -4,6 +4,9 @@ x-otel-env: &otel-env
   Telemetry__SamplingRatio: ${Telemetry__SamplingRatio:-1.0}
   Metrics__RefreshSeconds: ${Metrics__RefreshSeconds:-15}
   Metrics__QueryTimeoutSeconds: ${Metrics__QueryTimeoutSeconds:-5}
+  Health__ProbeTimeoutSeconds: ${Health__ProbeTimeoutSeconds:-2}
+  Health__InitializationTimeoutSeconds: ${Health__InitializationTimeoutSeconds:-30}
+  Health__InitializationRetrySeconds: ${Health__InitializationRetrySeconds:-2}
 
 services:
   postgres:
@@ -84,12 +87,16 @@ services:
         done
 
   analytics:
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
     build:
       context: .
       target: analytics
     restart: unless-stopped
     ports:
-      - "127.0.0.1:5082:8080"
+      - "127.0.0.1:5082:80"
     depends_on:
       database-init:
         condition: service_completed_successfully
@@ -98,7 +105,7 @@ services:
     environment:
       <<: *otel-env
       DOTNET_ENVIRONMENT: Development
-      ASPNETCORE_URLS: http://0.0.0.0:8080
+      ASPNETCORE_URLS: http://0.0.0.0:80
       ConnectionStrings__Analytics: Host=postgres;Port=5432;Database=analytics;Username=teammemory;Password=teammemory
       RabbitMq__Host: rabbitmq
       LlmApi__Endpoint: ${LlmApi__Endpoint:-https://api.deepseek.com/chat/completions}
@@ -113,8 +120,18 @@ services:
       Analytics__RequestByteBudget: ${Analytics__RequestByteBudget:-64000}
       Analytics__MaxReanalyses: ${Analytics__MaxReanalyses:-2}
       Analytics__FutureClockSkewMinutes: ${Analytics__FutureClockSkewMinutes:-5}
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "4", "http://localhost:80/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 
   dashboard:
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
     build:
       context: .
       target: dashboard
@@ -125,7 +142,7 @@ services:
       rabbitmq:
         condition: service_healthy
     ports:
-      - "127.0.0.1:5080:8080"
+      - "127.0.0.1:5080:80"
     environment:
       <<: *otel-env
       ASPNETCORE_ENVIRONMENT: Development
@@ -134,13 +151,17 @@ services:
       Telegram__BotToken: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN in .env}
       MiniApp__DevelopmentManagerId: ${MINIAPP_DEVELOPMENT_MANAGER_ID:-123456789}
     healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/health/ready"]
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:80/health/ready"]
       interval: 10s
       timeout: 5s
       retries: 12
       start_period: 30s
 
   ingestion:
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
     build:
       context: .
       target: ingestion
@@ -149,7 +170,7 @@ services:
       rabbitmq:
         condition: service_healthy
     ports:
-      - "127.0.0.1:5081:8080"
+      - "127.0.0.1:5081:80"
     environment:
       <<: *otel-env
       ASPNETCORE_ENVIRONMENT: Development
@@ -159,7 +180,7 @@ services:
       WEBHOOK_BASE_URL: ${WEBHOOK_BASE_URL:-}
       TelegramWebhook__SecretToken: ${TELEGRAM_WEBHOOK_SECRET:-}
     healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/health"]
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:80/health/ready"]
       interval: 10s
       timeout: 5s
       retries: 12

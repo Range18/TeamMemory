@@ -8,40 +8,40 @@ using Shared.Observability;
 
 namespace AnalyticsService.Processing;
 
-public sealed class AnalyticsDatabaseInitializer(AnalyticsStore store) : IHostedService
-{
-    public Task StartAsync(CancellationToken cancellationToken) => store.Initialize(cancellationToken);
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-}
-
 public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> contextFactory, AnalyticsStore store,
     IMessageBatchAnalyzer analyzer, IOptions<AnalyticsOptions> options, ILogger<AnalysisWorker> logger,
-    IProcessingCheckpoint? checkpoint = null, AnalyticsMetrics? metrics = null) : BackgroundService
+    IProcessingCheckpoint? checkpoint = null, AnalyticsMetrics? metrics = null, ServiceReadiness? readiness = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        while (!stoppingToken.IsCancellationRequested)
+        if (readiness is not null) await readiness.WaitForInitialization(stoppingToken);
+        readiness?.WorkerStarted(nameof(AnalysisWorker));
+        try
         {
-            try
+            while (!stoppingToken.IsCancellationRequested)
             {
-                await using var db = await contextFactory.CreateDbContextAsync(stoppingToken);
-                await using var workerLock = await DatabaseSessionLock.TryAcquire(db, DatabaseSessionLock.Worker, stoppingToken);
-                if (workerLock is not null)
+                try
                 {
-                    await store.RecalculateRisks(db, stoppingToken);
-                    await store.BuildBatches(db, stoppingToken);
-                    var batch = await store.NextBatch(db, stoppingToken);
-                    if (batch is not null) await Process(db, batch, stoppingToken);
+                    await using var db = await contextFactory.CreateDbContextAsync(stoppingToken);
+                    await using var workerLock = await DatabaseSessionLock.TryAcquire(db, DatabaseSessionLock.Worker, stoppingToken);
+                    if (workerLock is not null)
+                    {
+                        await store.RecalculateRisks(db, stoppingToken);
+                        await store.BuildBatches(db, stoppingToken);
+                        var batch = await store.NextBatch(db, stoppingToken);
+                        if (batch is not null) await Process(db, batch, stoppingToken);
+                    }
                 }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+                catch (Exception exception)
+                {
+                    logger.LogError("Analytics iteration failed: {ErrorType}", exception.GetType().Name);
+                }
+                try { await Task.Delay(TimeSpan.FromSeconds(options.Value.PollSeconds), stoppingToken); }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch (Exception exception)
-            {
-                logger.LogError("Analytics iteration failed: {ErrorType}", exception.GetType().Name);
-            }
-            try { await Task.Delay(TimeSpan.FromSeconds(options.Value.PollSeconds), stoppingToken); }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
         }
+        finally { readiness?.WorkerStopped(nameof(AnalysisWorker)); }
     }
 
     public async Task Process(AnalyticsDbContext db, PendingAnalysis batch, CancellationToken ct)

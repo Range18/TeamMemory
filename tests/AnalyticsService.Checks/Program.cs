@@ -16,6 +16,13 @@ using Shared.Contracts.Telegram;
 if (args.Contains("--rabbit-only"))
 {
     await RabbitDeliveryChecks.Run();
+    await HealthChecks.RunRabbit();
+    return;
+}
+
+if (args.Contains("--health-only"))
+{
+    await HealthChecks.RunHttp();
     return;
 }
 
@@ -46,6 +53,7 @@ ContextScenarioChecks.Run();
 await TelegramDeliveryChecks.Run();
 await LlmApiChecks.Run();
 await MetricsChecks.RunHttp();
+await HealthChecks.RunHttp();
 if (args.Contains("--analysis-only")) return;
 
 // Only create/drop a uniquely named test database; never modify the supplied database.

@@ -9,7 +9,7 @@ spec:
     app: dashboard
   ports:
     - name: http
-      port: 8080
+      port: 80
       targetPort: http
 ---
 apiVersion: apps/v1
@@ -31,6 +31,10 @@ spec:
         app: dashboard
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "0"
       terminationGracePeriodSeconds: 60
       containers:
         - name: dashboard
@@ -38,7 +42,7 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
-              containerPort: 8080
+              containerPort: 80
           envFrom:
             - configMapRef: {name: teammemory-config}
           env:
@@ -59,10 +63,12 @@ spec:
             limits: {cpu: "1", memory: 512Mi}
           securityContext:
             runAsNonRoot: true
+            runAsUser: 1654
+            runAsGroup: 1654
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
           startupProbe:
-            httpGet: {path: /health/ready, port: http}
+            httpGet: {path: /health/live, port: http}
             periodSeconds: 5
             failureThreshold: 60
             timeoutSeconds: 3

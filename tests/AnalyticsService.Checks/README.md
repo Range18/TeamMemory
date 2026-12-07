@@ -1,5 +1,7 @@
 # Проверки хранения Analytics Service
 
+Health/readiness проверяются режимом `--health-only` и общим автономным набором. Проверка реальной AMQP-аутентификации входит в `--rabbit-only`. Полный smoke реальных контейнеров, отказов зависимостей, SignalR и завершения: `python tests/HealthService.Smoke/run.py`. Условия и результаты — [в отчёте issue #17](../../docs/health-readiness-validation.md).
+
 ## Метрики
 
 `--metrics-only` запускает изолированный HTTP-host и проверяет `/metrics`, HTTP success/error/duration, bounded route labels и отсутствие query secrets в экспорте.

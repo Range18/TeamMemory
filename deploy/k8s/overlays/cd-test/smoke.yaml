@@ -16,8 +16,8 @@ data:
     import urllib.parse
     import urllib.request
 
-    DASHBOARD = os.environ.get("DASHBOARD_URL", "http://dashboard:8080")
-    INGESTION = os.environ.get("INGESTION_URL", "http://ingestion:8080")
+    DASHBOARD = os.environ.get("DASHBOARD_URL", "http://dashboard:80")
+    INGESTION = os.environ.get("INGESTION_URL", "http://ingestion:80")
     FRONTEND = os.environ.get("FRONTEND_URL", "http://frontend:80")
     RABBIT = os.environ.get("RABBITMQ_MANAGEMENT_URL", "http://rabbitmq:15672")
     RUN_ID = os.environ["SMOKE_RUN_ID"]
@@ -227,9 +227,9 @@ spec:
           command: ["python", "/app/smoke.py"]
           env:
             - name: DASHBOARD_URL
-              value: http://dashboard:8080
+              value: http://dashboard:80
             - name: INGESTION_URL
-              value: http://ingestion:8080
+              value: http://ingestion:80
             - name: FRONTEND_URL
               value: http://frontend:80
             - name: RABBITMQ_MANAGEMENT_URL

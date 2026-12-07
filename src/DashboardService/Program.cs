@@ -22,9 +22,11 @@ builder.AddTeamMemoryTracing("teammemory-dashboard", tracing =>
             && !context.Request.Path.StartsWithSegments("/metrics"));
     tracing.AddNpgsql();
 });
-builder.Services.AddHealthChecks();
+builder.Services.AddTeamMemoryHealth(builder.Configuration, requiresInitialization: true,
+    requiredWorkers: [nameof(DigestNotificationWorker)],
+    databaseProbe: (services, ct) => services.GetRequiredService<AppDbContext>().Database.CanConnectAsync(ct));
 builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(45));
-builder.Services.Configure<MassTransitHostOptions>(options => options.WaitUntilStarted = true);
+
 
 var connectionString = builder.Configuration.GetConnectionString("Postgres")
     ?? throw new InvalidOperationException("ConnectionStrings:Postgres is not configured.");
@@ -71,6 +73,7 @@ builder.Services.AddMassTransit(x =>
         }));
     x.UsingRabbitMq((context, cfg) =>
     {
+        cfg.UseConsumeFilter(typeof(InitializationFilter<>), context);
         cfg.Host(
             rabbitMq["Host"] ?? "localhost",
             rabbitMq.GetValue<ushort>("Port", 5672),
@@ -107,19 +110,14 @@ builder.Services.AddCors(options =>
         .AllowCredentials());
 });
 
-var app = builder.Build();
-app.UseTeamMemoryMetrics();
-
-app.UseCors("MiniApp");
-app.UseAuthentication();
-app.UseAuthorization();
-
-await using (var scope = app.Services.CreateAsyncScope())
+builder.Services.AddTeamMemoryInitialization(async (services, ct) =>
 {
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    await db.Database.EnsureCreatedAsync();
+    await using (var scope = services.CreateAsyncScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Database.EnsureCreatedAsync(ct);
 
-    await db.Database.ExecuteSqlRawAsync("""
+        await db.Database.ExecuteSqlRawAsync("""
         CREATE TABLE IF NOT EXISTS group_managers (
             chat_id bigint NOT NULL REFERENCES groups(chat_id) ON DELETE CASCADE,
             manager_telegram_id bigint NOT NULL,
@@ -128,19 +126,26 @@ await using (var scope = app.Services.CreateAsyncScope())
         );
         CREATE INDEX IF NOT EXISTS ix_group_managers_manager_telegram_id
             ON group_managers (manager_telegram_id);
-        """);
-    using var schemaStream = typeof(AppDbContext).Assembly.GetManifestResourceStream("DashboardService.Data.digest-schema.sql")!;
-    using var schemaReader = new StreamReader(schemaStream);
-    await using var schemaTransaction = await db.Database.BeginTransactionAsync();
-    await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7421983103)");
-    await db.Database.ExecuteSqlRawAsync(await schemaReader.ReadToEndAsync());
-    await schemaTransaction.CommitAsync();
-}
+        """, ct);
+        using var schemaStream = typeof(AppDbContext).Assembly.GetManifestResourceStream("DashboardService.Data.digest-schema.sql")!;
+        using var schemaReader = new StreamReader(schemaStream);
+        await using var schemaTransaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7421983103)", ct);
+        await db.Database.ExecuteSqlRawAsync(await schemaReader.ReadToEndAsync(ct), ct);
+        await schemaTransaction.CommitAsync(ct);
+    }
+});
+
+var app = builder.Build();
+app.UseTeamMemoryMetrics();
+app.UseTeamMemoryHealth();
+
+app.UseCors("MiniApp");
+app.UseAuthentication();
+app.UseAuthorization();
 
 
-app.MapHealthChecks("/health/ready");
-app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
-app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+
 app.MapControllers();
 app.MapHub<GroupsHub>("/hubs/groups").RequireAuthorization();
 

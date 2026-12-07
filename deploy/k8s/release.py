@@ -491,11 +491,12 @@ def health(args) -> None:
         "deployment/caddy",
     ):
         wait_rollout(args, resource)
-    kube(args, "exec", "deployment/dashboard", "--", "curl", "-fsS", "http://127.0.0.1:8080/health/ready")
-    kube(args, "exec", "deployment/ingestion", "--", "curl", "-fsS", "http://127.0.0.1:8080/health/ready")
+    kube(args, "exec", "deployment/analytics", "--", "curl", "-fsS", "http://127.0.0.1:80/health/ready")
+    kube(args, "exec", "deployment/dashboard", "--", "curl", "-fsS", "http://127.0.0.1:80/health/ready")
+    kube(args, "exec", "deployment/ingestion", "--", "curl", "-fsS", "http://127.0.0.1:80/health/ready")
     kube(args, "exec", "deployment/frontend", "--", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/")
     wait_consumers(args)
-    print("Production readiness PASS: rollouts, Dashboard/Ingestion readiness, frontend and consumers.")
+    print("Production readiness PASS: rollouts, Analytics/Dashboard/Ingestion readiness, frontend and consumers.")
 
 
 def rollback(args) -> None:

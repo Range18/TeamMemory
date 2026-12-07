@@ -26,6 +26,28 @@ def render(path: Path) -> str:
 
 
 class ManifestTests(unittest.TestCase):
+    def test_application_health_and_port_contract(self):
+        output = render(ROOT / "deploy/k8s/overlays/cd-test")
+        documents = [document for document in yaml.safe_load_all(output) if document]
+        for name in ("analytics", "dashboard", "ingestion"):
+            deployment = next(doc for doc in documents if doc.get("kind") == "Deployment" and doc["metadata"]["name"] == name)
+            container = deployment["spec"]["template"]["spec"]["containers"][0]
+            self.assertEqual(container["ports"][0]["containerPort"], 80)
+            self.assertEqual(deployment["spec"]["template"]["spec"]["securityContext"]["sysctls"],
+                [{"name": "net.ipv4.ip_unprivileged_port_start", "value": "0"}])
+            self.assertTrue(container["securityContext"]["runAsNonRoot"])
+            self.assertNotEqual(container["securityContext"]["runAsUser"], 0)
+            self.assertFalse(container["securityContext"]["allowPrivilegeEscalation"])
+            self.assertEqual(container["securityContext"]["capabilities"], {"drop": ["ALL"]})
+            for probe in ("startupProbe", "livenessProbe"):
+                self.assertEqual(container[probe]["httpGet"]["path"], "/health/live")
+            self.assertEqual(container["readinessProbe"]["httpGet"]["path"], "/health/ready")
+            service = next(doc for doc in documents if doc.get("kind") == "Service" and doc["metadata"]["name"] == name)
+            self.assertEqual(service["spec"]["ports"][0]["port"], 80)
+        frontend = (ROOT / "deploy/k8s/base/nginx.conf").read_text(encoding="utf-8")
+        for private_endpoint in ("analytics:", "location /metrics"):
+            self.assertNotIn(private_endpoint, frontend)
+
     def test_cd_test_overlay_renders(self):
         output = render(ROOT / "deploy/k8s/overlays/cd-test")
         self.assertIn("namespace: teammemory-cd", output)
