@@ -6,6 +6,7 @@ public abstract record TaskAnalyticsEvent : IntegrationEventBase
     public required Guid TaskId { get; init; }
     public required string Title { get; init; }
     public required long EmployeeId { get; init; }
+    public string? EmployeeName { get; init; }
     public required string Description { get; init; }
     public required Guid[] EvidenceEventIds { get; init; }
 }

@@ -1,6 +1,6 @@
 namespace GroupDashboard.Api.Contracts;
 
-public sealed record DigestEntryDto(Guid EventId, Guid TaskId, string EmployeeId,
+public sealed record DigestEntryDto(Guid EventId, Guid TaskId, string EmployeeId, string? EmployeeName,
     string Title, string Description, DateTimeOffset OccurredAtUtc, Guid[] EvidenceEventIds);
 
 public sealed record DigestDto(string ChatId, string GroupTitle, string Date, string TimeZone,

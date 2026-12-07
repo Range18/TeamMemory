@@ -31,6 +31,7 @@ public sealed class AnalyticsEventInbox(AppDbContext db,
             || message.Source != "analytics"
             || string.IsNullOrWhiteSpace(message.CorrelationId)
             || string.IsNullOrWhiteSpace(message.Title) || message.Title.Length > 2000
+            || message.EmployeeName is { Length: > 200 }
             || string.IsNullOrWhiteSpace(message.Description) || message.Description.Length > 10000
             || message.OccurredAt == default || message.EvidenceEventIds is null
             || message.EvidenceEventIds.Length > 1000 || message.EvidenceEventIds.Contains(Guid.Empty))
@@ -42,9 +43,9 @@ public sealed class AnalyticsEventInbox(AppDbContext db,
         var receivedAt = timeProvider.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO analytics_events(event_id,chat_id,task_id,employee_id,kind,title,description,
+            INSERT INTO analytics_events(event_id,chat_id,task_id,employee_id,employee_name,kind,title,description,
                 evidence_event_ids,occurred_at_utc,received_at_utc)
-            VALUES({message.EventId},{chatId},{message.TaskId},{message.EmployeeId},{kind},
+            VALUES({message.EventId},{chatId},{message.TaskId},{message.EmployeeId},{message.EmployeeName},{kind},
                 {message.Title},{message.Description},{message.EvidenceEventIds},{occurredAt},{receivedAt})
             ON CONFLICT(event_id) DO NOTHING
             """, ct);

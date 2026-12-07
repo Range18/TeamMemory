@@ -58,6 +58,7 @@ public static class TaskChangeApplier
                     TaskId = task.Id,
                     Title = task.Title,
                     EmployeeId = task.EmployeeId,
+                    EmployeeName = ResolveEmployeeName(input, task.EmployeeId),
                     Version = task.Version,
                     Status = task.Status,
                     Description = UpdateDescription(appliedChanges, task.Id),
@@ -235,6 +236,15 @@ public static class TaskChangeApplier
             task.AtRisk = false;
     }
 
+    private static string? ResolveEmployeeName(AnalysisInput input, long employeeId)
+    {
+        var name = input.Messages.FirstOrDefault(message => message.EmployeeId == employeeId)?.Author
+            ?? input.Participants.FirstOrDefault(participant => participant.EmployeeId == employeeId)?.Names.FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        var trimmed = name.Trim();
+        return trimmed.Length <= 200 ? trimmed : trimmed[..200];
+    }
+
     private static string RequireText(string? text)
     {
         if (string.IsNullOrWhiteSpace(text))
@@ -279,6 +289,7 @@ public static class TaskChangeApplier
             TaskId = task.Id,
             Title = task.Title,
             EmployeeId = task.EmployeeId,
+            EmployeeName = ResolveEmployeeName(input, task.EmployeeId),
             Description = task.Title,
             EvidenceEventIds = change.EvidenceEventIds
         };
@@ -292,6 +303,7 @@ public static class TaskChangeApplier
             TaskId = task.Id,
             Title = task.Title,
             EmployeeId = task.EmployeeId,
+            EmployeeName = ResolveEmployeeName(input, task.EmployeeId),
             Description = description,
             EvidenceEventIds = change.EvidenceEventIds
         };

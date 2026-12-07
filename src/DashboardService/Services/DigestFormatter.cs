@@ -15,8 +15,8 @@ public static partial class DigestFormatter
     {
         var items = events.OrderBy(e => e.OccurredAtUtc).ThenBy(e => e.EventId).ToArray();
         DigestEntryDto[] Section(string kind) => items.Where(e => e.Kind == kind).Select(e => new DigestEntryDto(
-            e.EventId, e.TaskId, e.EmployeeId.ToString(CultureInfo.InvariantCulture), e.Title, e.Description,
-            e.OccurredAtUtc, e.EvidenceEventIds)).ToArray();
+            e.EventId, e.TaskId, e.EmployeeId.ToString(CultureInfo.InvariantCulture), e.EmployeeName,
+            e.Title, e.Description, e.OccurredAtUtc, e.EvidenceEventIds)).ToArray();
         var tasks = Section("new_task");
         var blockers = Section("blocker");
         var risks = Section("risk");
@@ -49,8 +49,13 @@ public static partial class DigestFormatter
          TimeZoneInfo.ConvertTimeToUtc(date.AddDays(1).ToDateTime(TimeOnly.MinValue), zone));
 
     private static string Lines(DigestEntryDto[] items) => items.Length == 0 ? "— Нет новых сообщений."
-        : string.Join("\n", items.Select(e => $"• {OneLine(e.Title)} — сотрудник {e.EmployeeId}"
+        : string.Join("\n", items.Select(e => $"• {OneLine(e.Title)} — {Person(e)}"
             + (e.Description == e.Title ? "." : $": {OneLine(e.Description)}")));
+
+    private static string Person(DigestEntryDto entry) =>
+        string.IsNullOrWhiteSpace(entry.EmployeeName)
+            ? $"сотрудник {entry.EmployeeId}"
+            : OneLine(entry.EmployeeName);
 
     private static string OneLine(string text) => string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
