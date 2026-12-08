@@ -1,9 +1,11 @@
+using System.Text.Json;
 using AnalyticsService.Analysis;
 using AnalyticsService.Infrastructure.Persistence;
 using AnalyticsService.Processing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Shared.Contracts.Analytics;
 using Shared.Contracts.Telegram;
 
 internal static class SignalPersistenceChecks
@@ -60,7 +62,9 @@ internal static class SignalPersistenceChecks
         await store.RecalculateRisks(db, ct);
         var task = AnalysisJson.Read<TrackedTask>((await db.Tasks.AsNoTracking().SingleAsync(t => t.TeamId == teamId, ct)).State);
         Assert(task.AtRisk && task.Risks.Count == 1, "Semantic risk was erased by periodic recalculation.");
-        Assert(await db.OutboxMessages.CountAsync(o => o.EventType == "TaskAtRisk" && o.Payload.Contains(task.Id.ToString()), ct) == 1,
+        var riskPayloads = await db.OutboxMessages.AsNoTracking().Where(o => o.EventType == nameof(TaskAtRisk))
+            .Select(o => o.Payload).ToArrayAsync(ct);
+        Assert(riskPayloads.Count(payload => JsonSerializer.Deserialize<TaskAtRisk>(payload)!.TaskId == task.Id) == 1,
             "Risk alert missing or duplicated.");
         // Reprocessing an applied result cannot duplicate task changes, signals or events.
         await worker.Process(db, pending with { Result = AnalysisJson.Write(result) }, ct);
