@@ -13,6 +13,8 @@ public sealed class AnalysisBatch
     public DateTimeOffset NextAttemptAt { get; set; } = DateTimeOffset.UtcNow;
     public string? Input { get; set; }
     public string? Result { get; set; }
+    public string? Review { get; set; }
+    public Guid? EvidenceBatchId { get; set; }
     public string? Error { get; set; }
     public string? TraceParent { get; set; }
     public int Revision { get; set; } = 1;

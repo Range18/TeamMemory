@@ -2,7 +2,9 @@
 
 Расширенный формат контекста, очереди, ревизии, редактирования, Git-обогащение и команды восстановления описаны в [руководстве](../../docs/analytics-context-and-recovery.md). Матрица проверок — [38 сценариев](../../tests/AnalyticsService.Checks/scenario-matrix.md).
 
-Актуально на 5 декабря 2026 года. Документ описывает текущие ORM-модели и контракты в репозитории; схема развёрнутой БД отдельно не проверялась.
+Актуально на 8 декабря 2026 года. Документ описывает текущие ORM-модели и контракты в репозитории; схема развёрнутой БД отдельно не проверялась.
+
+Извлечение косвенных задач, кандидаты на проверку, смысловые риски, независимое применение и оценка реальной LLM описаны в [руководстве по сигналам](../../docs/analytics-signal-sensitivity.md).
 
 Analytics принимает события Telegram, сохраняет их в PostgreSQL, анализирует группы сообщений через OpenAI-совместимый LLM API и сохраняет изменения задач. Dashboard получает события новых задач, блокеров и риска через RabbitMQ.
 
@@ -28,7 +30,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 LlmApi__Endpoint=https://api.deepseek.com/chat/completions
 LlmApi__Model=deepseek-flash
 LlmApi__ApiKey=your-api-key
-LlmApi__MaxTokens=1500
+LlmApi__MaxTokens=6000
 LlmApi__TimeoutSeconds=300
 LlmApi__UseJsonMode=true
 ```
@@ -55,7 +57,7 @@ dotnet run --project src/AnalyticsService/AnalyticsService.csproj
 
 [HttpMessageBatchAnalyzer](Analysis/HttpMessageBatchAnalyzer.cs) отправляет `model`, два сообщения `messages` с ролями `system` и `user`, `max_tokens`, `temperature = 0.1`, `stream = false` и по умолчанию `response_format: { "type": "json_object" }`. Инструкции вынесены в [AnalysisPrompt](Analysis/AnalysisPrompt.cs); в user-сообщении передаётся JSON снимка `AnalysisInput`. API-ключ, если задан, отправляется в заголовке `Authorization: Bearer ...`.
 
-Ожидается ответ Chat Completions с JSON анализа в `choices[0].message.content`: `schema_version`, `changes`, `ambiguities`. `finish_reason` должен отсутствовать/null либо равняться `stop`; обрезанные ответы и пустое содержимое переводят группу в `needs_review`. После ответа сохраняются прежние проверки изменений задач.
+Ожидается ответ Chat Completions с JSON анализа в `choices[0].message.content`: `schema_version = 2`, `changes`, `candidates`, `ambiguities`. Независимые изменения применяются отдельно от отложенных сигналов; изменения одной задачи и явные зависимости проверяются вместе. Сохранённые ответы v1 сохраняют прежнюю проверку всего результата. `finish_reason` должен отсутствовать/null либо равняться `stop`; обрезанные ответы и пустое содержимое переводят группу в `needs_review`.
 
 Сервер должен поддерживать перечисленные параметры и выбранную модель. Если он не поддерживает `response_format`, задайте `LlmApi:UseJsonMode = false`: инструкция вернуть JSON и проверка ответа останутся. Пример локального совместимого API приведён в [документации Ollama](https://docs.ollama.com/api/openai-compatibility). Это интеграция Chat Completions, не Responses API.
 

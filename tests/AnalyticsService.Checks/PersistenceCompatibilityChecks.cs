@@ -42,7 +42,7 @@ internal static class PersistenceCompatibilityChecks
                     DROP TABLE analysis_revisions;
                     DROP TABLE external_facts;
                     ALTER TABLE inbox_events DROP COLUMN message_version, DROP COLUMN source_revision, DROP COLUMN superseded, DROP COLUMN review_reason;
-                    ALTER TABLE analysis_batches DROP COLUMN revision, DROP COLUMN "sequence";
+                    ALTER TABLE analysis_batches DROP COLUMN revision, DROP COLUMN "sequence", DROP COLUMN review, DROP COLUMN evidence_batch_id;
                     CREATE UNIQUE INDEX legacy_inbox_identity ON inbox_events(source_instance,chat_id,message_id);
                     """);
             }

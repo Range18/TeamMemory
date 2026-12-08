@@ -107,6 +107,7 @@ try
     await DeliveryScenarioChecks.Run(factory);
     await PersistenceCompatibilityChecks.Run(factory);
     await RecoveryAndGitChecks.Run(factory);
+    await SignalPersistenceChecks.Run(factory);
     await TraceContextChecks.Run(factory);
     await TelemetryChecks.RunDatabase(connection.ConnectionString);
     await HttpApiChecks.Run(connection.ConnectionString);

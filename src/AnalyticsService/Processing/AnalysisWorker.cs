@@ -79,7 +79,7 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
                 await AnalyticsStore.SaveResult(db, id, result, ct);
                 checkpoint?.Hit("model_after_save");
             }
-            var applied = TaskChangeApplier.Apply(batch.Input, result, options.Value.MinimumConfidence);
+            var applied = AnalysisPlanner.Plan(batch.Input, result, options.Value.MinimumConfidence, options.Value.RiskMultiplier);
             await AnalyticsStore.Apply(db, batch.Input, applied, ct, checkpoint);
             outcome = "applied";
             logger.LogInformation("Applied batch {BatchId} revision {Revision}, team {TeamId}, source {SourceInstance}, chat {ChatId}, thread {ThreadId}, attempt {Attempt}, changes {ChangeCount}, context {ContextCount}, unavailable {UnavailableCount}, truncations {Truncations}",
@@ -88,6 +88,11 @@ public sealed class AnalysisWorker(IDbContextFactory<AnalyticsDbContext> context
                 batch.Input.ContextMessages.Count(c => c.ContentUnavailable), string.Join(",", batch.Input.Truncations));
             activity?.SetTag("analytics.batch.status", "applied");
             activity?.SetTag("analytics.batch.changes", applied.Changes.Length);
+            activity?.SetTag("analytics.batch.deferred_changes", applied.Review?.Changes.Length ?? 0);
+            activity?.SetTag("analytics.batch.candidates", applied.Review?.Candidates.Length ?? 0);
+            if (applied.Review is not null)
+                logger.LogInformation("Batch {BatchId} retained {DeferredCount} changes and {CandidateCount} candidates for signal review",
+                    id, applied.Review.Changes.Length, applied.Review.Candidates.Length);
         }
         catch (AnalysisConflictException)
         {
