@@ -113,13 +113,14 @@ services:
       LlmApi__Endpoint: ${LlmApi__Endpoint:-https://api.deepseek.com/chat/completions}
       LlmApi__Model: ${LlmApi__Model:-deepseek-flash}
       LlmApi__ApiKey: ${LlmApi__ApiKey:-}
-      LlmApi__MaxTokens: ${LlmApi__MaxTokens:-1500}
+      LlmApi__MaxTokens: ${LlmApi__MaxTokens:-6000}
       LlmApi__TimeoutSeconds: ${LlmApi__TimeoutSeconds:-300}
       LlmApi__UseJsonMode: ${LlmApi__UseJsonMode:-true}
       Analytics__RecentMessages: ${Analytics__RecentMessages:-10}
       Analytics__TaskHistoryLimit: ${Analytics__TaskHistoryLimit:-5}
       Analytics__ReplyDepth: ${Analytics__ReplyDepth:-3}
-      Analytics__RequestByteBudget: ${Analytics__RequestByteBudget:-64000}
+      Analytics__RequestByteBudget: ${Analytics__RequestByteBudget:-96000}
+      Analytics__MaxMessages: ${Analytics__MaxMessages:-20}
       Analytics__MaxReanalyses: ${Analytics__MaxReanalyses:-2}
       Analytics__FutureClockSkewMinutes: ${Analytics__FutureClockSkewMinutes:-5}
     healthcheck:

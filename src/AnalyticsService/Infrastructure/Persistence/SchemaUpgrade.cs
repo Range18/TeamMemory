@@ -3,6 +3,8 @@ namespace AnalyticsService.Infrastructure.Persistence;
 public static class SchemaUpgrade
 {
     public const string Sql = """
+        ALTER TABLE analysis_batches ADD COLUMN IF NOT EXISTS review jsonb;
+        ALTER TABLE analysis_batches ADD COLUMN IF NOT EXISTS evidence_batch_id uuid;
         ALTER TABLE tasks ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
         ALTER TABLE tasks ADD COLUMN IF NOT EXISTS create_fingerprint text;
         ALTER TABLE task_changes ADD COLUMN IF NOT EXISTS actor_telegram_id bigint;

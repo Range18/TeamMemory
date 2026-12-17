@@ -237,6 +237,7 @@ public sealed partial class AnalyticsStore(IDbContextFactory<AnalyticsDbContext>
         foreach (var message in result.Events)
             Enqueue(db, message with { CorrelationId = CorrelationContext.Current ?? message.CorrelationId });
         batch.Status = "applied";
+        batch.Review = result.Review is null ? null : AnalysisJson.Write(result.Review);
         batch.Error = null;
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException)
@@ -289,7 +290,7 @@ public sealed partial class AnalyticsStore(IDbContextFactory<AnalyticsDbContext>
                 TaskId = task.Id,
                 Title = task.Title,
                 EmployeeId = task.EmployeeId,
-                Description = $"Calendar duration exceeds estimate × {options.Value.RiskMultiplier}.",
+                Description = TaskChangeApplier.DescribeRisk(task, options.Value.RiskMultiplier),
                 EvidenceEventIds = []
             });
         }

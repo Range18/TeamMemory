@@ -1,6 +1,6 @@
 # Схема базы данных Analytics Service
 
-Актуально на 7 декабря 2026 года. Документ сверен с кодом ветки `context-refactor` от `main@aa1dcc1`; схема развёрнутой БД отдельно не проверялась.
+Актуально на 8 декабря 2026 года; схема развёрнутой БД отдельно не проверялась. Дополнения v2 к базовой схеме: `analysis_batches.review` (nullable JSONB с отложенными сигналами), `analysis_batches.evidence_batch_id` (nullable UUID исходного батча для подтверждённого исправления) и `tasks.state.risks` (массив текстов смысловых рисков). Колонки добавляются идемпотентным `SchemaUpgrade`; старые состояния без risks получают пустой список.
 
 [Вернуться к README сервиса](README.md).
 
@@ -152,6 +152,7 @@ erDiagram
   "at_risk": false,
   "version": 3,
   "blockers": ["Нет доступа к API"],
+  "risks": [],
   "external_references": ["https://github.com/Range18/TeamMemory/pull/25"]
 }
 ```
@@ -162,7 +163,8 @@ erDiagram
 
 - `inbox_events.payload` — исходный `TelegramMessageCreated` или `TelegramMessageEdited` с исходными именами C#-полей, например `EventId` и `ChatId`. Необязательные `ReplyToMessageId` и `ReplyToMessage` сохраняют reply-связь и снимок исходного сообщения без добавления колонок;
 - `analysis_batches.input` — `AnalysisInput`: `batch_id`, `team_id`, `source_instance`, `chat_id`, `thread_id`, `messages`, `context_messages`, `tasks`, `input_schema_version`, `revision`, `task_history`, `participants`, `external_objects`, `truncations`. Новые сообщения содержат необязательный `reply_to_message_id`. Контекст содержит `message_id`, необязательный `event_id`, автора, текст, время, причины подбора `reasons`, флаги `content_unavailable`/`text_truncated` и `task_ids`. В старых снимках дополнительные поля могут отсутствовать;
-- `analysis_batches.result` — `AnalysisResult`: `schema_version`, `changes`, `ambiguities`;
+- `analysis_batches.result` — `AnalysisResult`: `schema_version`, `changes`, `ambiguities`, в v2 также `candidates`; изменения могут содержать `depends_on`;
+- `analysis_batches.review` — `DeferredAnalysis`: отложенные `changes`, `candidates`, `reasons`; наличие review не меняет терминальный статус applied и не задерживает очередь;
 - `task_changes.payload` — `AnalysisChange`, а для `set_risk` — объект `{ "at_risk": true/false }`;
 - `outbox_messages.payload` — сериализованное аналитическое событие с исходными именами C#-полей, например `EventId` и `TaskId`;
 - `analysis_revisions.input`/`result` — снимки входа и результата на момент решения по батчу;

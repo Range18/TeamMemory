@@ -8,7 +8,8 @@ public sealed partial class AnalyticsStore
     private async Task<AnalysisInput> CreateInput(AnalyticsDbContext db, AnalysisBatch batch, CancellationToken ct)
     {
         var settings = options.Value;
-        var incoming = await db.InboxEvents.AsNoTracking().Where(e => e.BatchId == batch.Id && !e.Superseded)
+        var evidenceBatchId = batch.EvidenceBatchId ?? batch.Id;
+        var incoming = await db.InboxEvents.AsNoTracking().Where(e => e.BatchId == evidenceBatchId && !e.Superseded)
             .OrderBy(e => e.OccurredAt).ThenBy(e => e.MessageId).ThenBy(e => e.EventId).ToArrayAsync(ct);
         if (incoming.Any(e => e.ReviewReason != null))
             throw new AnalysisValidationException(incoming.First(e => e.ReviewReason != null).ReviewReason!);
@@ -78,9 +79,9 @@ public sealed partial class AnalyticsStore
         var employees = incoming.Select(e => e.EmployeeId).ToArray();
         var teamTasks = await db.Tasks.AsNoTracking().Where(t => t.TeamId == batch.TeamId && !t.Archived).ToArrayAsync(ct);
         var states = teamTasks.Select(t => AnalysisJson.Read<TrackedTask>(t.State)).ToArray();
-        var tasksForInput = states.Where(t => employees.Contains(t.EmployeeId) || linked.Contains(t.Id)
-            || t.ExternalReferences.Intersect(references, StringComparer.OrdinalIgnoreCase).Any()).OrderBy(t => t.Id).ToArray();
-        if (tasksForInput.Length > 20) throw new AnalysisValidationException("more_than_20_candidate_tasks");
+        var selection = TaskCandidateSelector.Select(states, batch.TeamId, built.Messages,
+            contexts.Values.ToArray(), linked, references);
+        var tasksForInput = selection.Tasks;
         var taskIds = tasksForInput.Select(t => t.Id).ToArray();
         var taskChanges = await db.TaskChanges.AsNoTracking().Where(h => taskIds.Contains(h.TaskId) && (h.BatchId != null || h.ActorTelegramId != null))
             .OrderByDescending(h => h.EffectiveAt).ThenByDescending(h => h.Id).ToArrayAsync(ct);
@@ -119,7 +120,8 @@ public sealed partial class AnalyticsStore
             Truncations = frontier.Any(e => ReplyContextBuilder.ReadEvent(e).ReplyToMessageId is { } id && !seen.Contains(id))
                 ? ["reply_depth_limit_reached"] : []
         };
-        return ContextBudget.Fit(input, settings.RequestByteBudget, llmOptions?.Value.MaxTokens ?? 1500);
+        if (selection.Truncated) input = input with { Truncations = input.Truncations.Append("candidate_tasks_ranked_to_20").ToArray() };
+        return ContextBudget.Fit(input, settings.RequestByteBudget, llmOptions?.Value.MaxTokens ?? 6000);
     }
 
     private static AnalysisReplyContext Context(InboxEvent item, string reason) => new(item.MessageId, item.EventId,

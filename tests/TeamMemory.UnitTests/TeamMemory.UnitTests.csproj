@@ -24,4 +24,8 @@
     <ProjectReference Include="../../shared/Shared.Web/Shared.Web.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="../AnalyticsService.Evaluation/cases.json" Link="Evaluation/cases.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

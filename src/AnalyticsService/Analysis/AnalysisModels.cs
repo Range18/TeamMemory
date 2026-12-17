@@ -24,7 +24,7 @@ public sealed class AnalyticsOptions : IValidatableObject
     [Range(0, 100)] public int RecentMessages { get; set; } = 10;
     [Range(0, 20)] public int TaskHistoryLimit { get; set; } = 5;
     [Range(1, 10)] public int ReplyDepth { get; set; } = 3;
-    [Range(1000, 1000000)] public int RequestByteBudget { get; set; } = 64000;
+    [Range(1000, 1000000)] public int RequestByteBudget { get; set; } = 96000;
     [Range(0, 10)] public int MaxReanalyses { get; set; } = 2;
     [Range(1, 1440)] public int FutureClockSkewMinutes { get; set; } = 5;
 
@@ -44,7 +44,7 @@ public sealed class AnalyticsOptions : IValidatableObject
     public int MaxWaitSeconds { get; set; } = 300;
 
     [Range(1, 100)]
-    public int MaxMessages { get; set; } = 100;
+    public int MaxMessages { get; set; } = 20;
 
     [Range(1, 10)]
     public int PollSeconds { get; set; } = 5;
@@ -99,6 +99,7 @@ public sealed class TrackedTask
     public bool AtRisk { get; set; }
     public int Version { get; set; }
     public List<string> Blockers { get; set; } = [];
+    public List<string> Risks { get; set; } = [];
     public List<string> ExternalReferences { get; set; } = [];
 }
 
@@ -122,7 +123,19 @@ public sealed record AnalysisResult
     public required int SchemaVersion { get; init; }
     public required AnalysisChange[] Changes { get; init; }
     public required string[] Ambiguities { get; init; }
+    public AnalysisCandidate[] Candidates { get; init; } = [];
 }
+
+public sealed record AnalysisCandidate
+{
+    public required string Kind { get; init; }
+    public required string Description { get; init; }
+    public required string Reason { get; init; }
+    public required Guid[] EvidenceEventIds { get; init; }
+    public Guid? TaskId { get; init; }
+}
+
+public sealed record DeferredAnalysis(AnalysisChange[] Changes, AnalysisCandidate[] Candidates, string[] Reasons);
 
 public sealed record AnalysisChange
 {
@@ -137,6 +150,7 @@ public sealed record AnalysisChange
     public double? EstimateDays { get; init; }
     public string? ExternalReference { get; init; }
     public string? AssignmentMention { get; init; }
+    public string[] DependsOn { get; init; } = [];
     public required Guid[] EvidenceEventIds { get; init; }
     public required double Confidence { get; init; }
 }

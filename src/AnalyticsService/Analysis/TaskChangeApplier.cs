@@ -4,7 +4,8 @@ namespace AnalyticsService.Analysis;
 
 public static class TaskChangeApplier
 {
-    public static AppliedAnalysis Apply(AnalysisInput input, AnalysisResult result, double minimumConfidence)
+    public static AppliedAnalysis Apply(AnalysisInput input, AnalysisResult result, double minimumConfidence,
+        double riskMultiplier = 1.5)
     {
         ValidateResult(result);
 
@@ -48,6 +49,22 @@ public static class TaskChangeApplier
         var changedTasks = changedTaskIds.Select(id => tasks[id]).ToArray();
         foreach (var task in changedTasks)
         {
+            // Compare final states so add/resolve within one batch does not emit a stale risk alert.
+            task.AtRisk = IsAtRisk(task, DateTimeOffset.UtcNow, riskMultiplier);
+            if (task.AtRisk && !input.Tasks.Any(t => t.Id == task.Id && t.AtRisk))
+                events.Add(new TaskAtRisk
+                {
+                    Source = "analytics",
+                    CorrelationId = input.BatchId.ToString(),
+                    TeamId = input.TeamId,
+                    TaskId = task.Id,
+                    Title = task.Title,
+                    EmployeeId = task.EmployeeId,
+                    EmployeeName = ResolveEmployeeName(input, task.EmployeeId),
+                    Description = DescribeRisk(task, riskMultiplier),
+                    EvidenceEventIds = appliedChanges.Where(c => c.Task.Id == task.Id)
+                        .SelectMany(c => c.Change.EvidenceEventIds).Distinct().ToArray()
+                });
             task.Version++;
             if (input.Tasks.Any(t => t.Id == task.Id))
                 events.Add(new TaskUpdated
@@ -71,16 +88,26 @@ public static class TaskChangeApplier
     }
 
     public static bool IsAtRisk(TrackedTask task, DateTimeOffset now, double multiplier) =>
-        task.Status != "done" && task.EstimateDays is { } days && (now - task.StartedAt).TotalDays > days * multiplier;
+        !task.Archived && task.Status != "done" && (task.Risks.Count > 0
+            || task.EstimateDays is { } days && (now - task.StartedAt).TotalDays > days * multiplier);
+
+    public static string DescribeRisk(TrackedTask task, double multiplier)
+    {
+        var text = task.Risks.Count > 0 ? string.Join("; ", task.Risks)
+            : FormattableString.Invariant($"Calendar duration exceeds estimate × {multiplier}.");
+        return text.Length <= 10000 ? text : text[..9988] + " [truncated]";
+    }
 
     private static void ValidateResult(AnalysisResult result)
     {
-        if (result.SchemaVersion != 1)
+        if (result.SchemaVersion is not (1 or 2))
             throw new AnalysisValidationException("Unsupported analysis schema version.");
-        if (result.Changes is null || result.Ambiguities is null)
+        if (result.Changes is null || result.Ambiguities is null || result.Candidates is null)
             throw new AnalysisValidationException("Changes and ambiguities are required.");
         if (result.Ambiguities.Length > 0)
             throw new AnalysisValidationException("Ambiguous analysis requires review.");
+        if (result.Candidates.Length > 0)
+            throw new AnalysisValidationException("Candidates must be separated before applying changes.");
     }
 
     private static void ValidateChange(AnalysisChange change, HashSet<string> references, double minimumConfidence)
@@ -144,6 +171,7 @@ public static class TaskChangeApplier
     {
         if (task.TeamId != input.TeamId)
             throw new AnalysisValidationException("Task is outside the team.");
+        if (task.Archived) throw new AnalysisValidationException("Task is archived.");
 
         // Compare against the original snapshot, not earlier changes in this batch.
         var originalTask = input.Tasks.SingleOrDefault(original => original.Id == task.Id);
@@ -156,6 +184,16 @@ public static class TaskChangeApplier
     {
         switch (change.Action)
         {
+            case "add_risk":
+                if (task.Status == "done" || task.Archived)
+                    throw new AnalysisValidationException("Cannot add risk to an inactive task.");
+                var risk = RequireText(change.Description);
+                if (!task.Risks.Contains(risk, StringComparer.OrdinalIgnoreCase)) task.Risks.Add(risk);
+                break;
+            case "resolve_risk":
+                if (!task.Risks.Remove(RequireText(change.Description)))
+                    throw new AnalysisValidationException("Unknown open risk.");
+                break;
             case "assign_employee":
                 ValidateAssignee(input, change.EmployeeId, change.AssignmentMention, FindEvidence(input, change), true);
                 task.EmployeeId = change.EmployeeId!.Value;

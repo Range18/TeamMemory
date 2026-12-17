@@ -14,7 +14,7 @@ public sealed class LlmApiOptions : IValidatableObject
     public string? ApiKey { get; set; }
 
     [Range(1, int.MaxValue)]
-    public int MaxTokens { get; set; } = 1500;
+    public int MaxTokens { get; set; } = 6000;
 
     [Range(1, 3600)]
     public int TimeoutSeconds { get; set; } = 300;

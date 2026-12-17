@@ -142,7 +142,7 @@ public sealed class TaskChangeApplierTests
         var input = Input();
         Reject(() => TaskChangeApplier.Apply(input, new AnalysisResult
         {
-            SchemaVersion = 2,
+            SchemaVersion = 3,
             Changes = [],
             Ambiguities = []
         }, .85));
